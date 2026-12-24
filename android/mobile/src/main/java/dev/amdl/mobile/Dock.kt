@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 // Replay only the content layer behind each lens. Blur never touches controls.
 @Composable
@@ -61,7 +63,7 @@ fun BoxScope.Dock(layer: GraphicsLayer, dark: Boolean, page: Int, compact: Boole
         Lens(layer, dark, Modifier.fillMaxWidth().height(60.dp)) {
             Row(Modifier.fillMaxSize().clickable(onClick = open).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Cover(song, Modifier.size(42.dp), 10.dp)
+                Cover(song, Modifier.size(42.dp).semantics { contentDescription = "展开播放页" }, 10.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Title(song) }
                 Action(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (running) "暂停" else "播放", 30, click = toggle)

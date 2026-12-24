@@ -37,8 +37,8 @@ screen next "红色来信"
 tap next "下一首"
 adb shell am force-stop "$pkg"
 adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
-sleep 4
-adb shell input tap 238 1920
+screen cold "展开播放页"
+tap cold "展开播放页"
 screen player "演示模式"
 tap player "歌词"
 screen lyrics "直到天色微亮"

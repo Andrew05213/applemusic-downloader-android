@@ -30,7 +30,7 @@ jobs:
         working-directory: android
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --no-daemon :mobile:assembleDebug
+          gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :mobile:assembleDebug
           cp mobile/build/outputs/apk/debug/mobile-debug.apk AMDL-M1.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-M1.apk
           sha256sum AMDL-M1.apk > SHA256SUMS

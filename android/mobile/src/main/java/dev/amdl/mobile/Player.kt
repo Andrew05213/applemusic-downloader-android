@@ -46,7 +46,7 @@ fun Player(song: Song, position: Float, playing: Boolean, favorite: Boolean,
             if (shift.value > threshold || it > 1600) close()
             else shift.animateTo(0f, spring(.86f, 400f))
         })) {
-        Crossfade(song.art, tween(550), label = "ambient") { art ->
+        Crossfade(song.art, animationSpec = tween(550), label = "ambient") { art ->
             Image(Art.current[art], null, Modifier.fillMaxSize().scale(1.45f).blur(62.dp),
                 contentScale = ContentScale.Crop)
         }
