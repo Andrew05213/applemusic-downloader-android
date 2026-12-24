@@ -1,0 +1,53 @@
+name: Android M0
+on:
+  push:
+    branches: [codex/android-m0]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.9'
+      - name: Install toolchain
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Assemble and verify both ABIs
+        working-directory: android
+        run: |
+          gradle --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk AMDL-M0.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify AMDL-M0.apk
+          "$tools/zipalign" -c -P 16 4 AMDL-M0.apk
+          for abi in arm64-v8a x86_64; do
+            unzip -p AMDL-M0.apk "lib/$abi/libm0.so" > "$abi.so"
+            readelf -h "$abi.so" | grep Machine
+            readelf -lW "$abi.so" | awk '$1=="LOAD"{n++; if ($NF!="0x4000" && $NF!="0x10000") exit 1} END{if(!n) exit 1}'
+          done
+          sha256sum AMDL-M0.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AMDL-M0
+          path: |
+            android/AMDL-M0.apk
+            android/SHA256SUMS
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: bash android/smoke.sh android/AMDL-M0.apk
