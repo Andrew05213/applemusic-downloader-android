@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   preview:
     runs-on: ubuntu-24.04
@@ -15,6 +16,19 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Reuse previous branch build for capture-only changes
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet HEAD^ HEAD -- android/mobile android/gradle.properties android/settings.gradle; then
+            previous=$(gh run list --branch codex/android-m1-ui --commit "$(git rev-parse HEAD^)" -w android-m1.yml --json databaseId --jq '.[0].databaseId // empty' || true)
+            if [[ -n "$previous" ]] && gh run download "$previous" -n AMDL-M1 -D android; then
+              (cd android && sha256sum -c SHA256SUMS)
+              echo "reuse=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -27,6 +41,7 @@ jobs:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
       - name: Assemble mobile preview
+        if: steps.previous.outputs.reuse != 'true'
         working-directory: android
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
@@ -40,6 +55,24 @@ jobs:
           path: |
             android/AMDL-M1.apk
             android/SHA256SUMS
+  screenshots:
+    needs: preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: AMDL-M1
+          path: android
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Install Android 14 image
         timeout-minutes: 5
         run: |
@@ -47,6 +80,8 @@ jobs:
           sdkmanager 'emulator' "$image"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n m0 -k "$image" --force -p "$ANDROID_AVD_HOME/m0.avd"
+          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/m0.avd/config.ini"
+          echo 'disk.dataPartition.size=3G' >> "$ANDROID_AVD_HOME/m0.avd/config.ini"
           if [[ ! -f "$ANDROID_AVD_HOME/m0.ini" ]]; then
             test -f "$ANDROID_AVD_HOME/m0.avd/config.ini"
             printf 'avd.ini.encoding=UTF-8\npath=%s/m0.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/m0.ini"
