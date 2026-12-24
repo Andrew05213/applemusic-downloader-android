@@ -8,6 +8,8 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v5
@@ -51,7 +53,13 @@ jobs:
         run: |
           image='system-images;android-34;google_apis;x86_64'
           sdkmanager 'emulator' "$image"
-          echo no | avdmanager create avd -n m0 -k "$image" --force
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n m0 -k "$image" --force -p "$ANDROID_AVD_HOME/m0.avd"
+          if [[ ! -f "$ANDROID_AVD_HOME/m0.ini" ]]; then
+            test -f "$ANDROID_AVD_HOME/m0.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s/m0.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/m0.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx m0
       - name: Boot Android 14 with KVM
         timeout-minutes: 4
         run: |
