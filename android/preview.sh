@@ -6,15 +6,26 @@ adb shell wm size 1080x2340
 adb shell wm density 420
 adb shell cmd uimode night no
 adb shell input keyevent 82
+adb shell wm dismiss-keyguard
+adb shell settings put system screen_off_timeout 600000
 adb install -r android/AMDL-M1.apk
 adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
 screen() {
   sleep 3
-  adb shell pidof "$pkg"
-  adb shell uiautomator dump /sdcard/view.xml
-  adb exec-out cat /sdcard/view.xml > "screens/$1.xml"
-  grep -q "$2" "screens/$1.xml" || { echo "Missing $2 on $1"; return 1; }
+  for n in {1..5}; do
+    adb shell pidof "$pkg" || break
+    if timeout 12 adb shell uiautomator dump "/sdcard/$1.xml" &&
+       adb exec-out cat "/sdcard/$1.xml" > "screens/$1.xml" &&
+       grep -q "$2" "screens/$1.xml"; then
+      adb exec-out screencap -p > "screens/$1.png"
+      return
+    fi
+    sleep 3
+  done
   adb exec-out screencap -p > "screens/$1.png"
+  adb logcat -d -b crash -t 50
+  echo "Missing $2 on $1"
+  return 1
 }
 tap() {
   local point
@@ -32,6 +43,10 @@ PY
   adb shell input tap $point
 }
 screen home "最近播放"
+tap home "切换外观"
+screen dark "最近播放"
+tap dark "切换外观"
+sleep 2
 tap home "下一首"
 screen next "红色来信"
 tap next "下一首"
@@ -46,9 +61,7 @@ adb shell input keyevent 4
 sleep 2
 adb shell input keyevent 4
 screen restored "资料库"
-tap restored "切换外观"
-screen dark "最近播放"
-tap dark "搜索"
+tap restored "搜索"
 screen search "歌曲或艺人"
 tap search "主页"
 sleep 3

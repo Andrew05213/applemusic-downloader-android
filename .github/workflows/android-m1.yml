@@ -108,7 +108,7 @@ jobs:
           tail -80 "$RUNNER_TEMP/boot.log"
           exit 1
       - name: Exercise preview and capture device screens
-        timeout-minutes: 4
+        timeout-minutes: 6
         run: bash android/preview.sh
       - uses: actions/upload-artifact@v4
         if: always()
