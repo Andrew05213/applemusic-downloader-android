@@ -2,7 +2,7 @@
 set -euo pipefail
 pkg=dev.amdl.mobile.preview
 mkdir -p screens
-adb shell wm size 1080x1920
+adb shell wm size 1080x2340
 adb shell wm density 420
 adb shell cmd uimode night no
 adb shell input keyevent 82
@@ -10,11 +10,11 @@ adb install -r android/AMDL-M1.apk
 adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
 screen() {
   sleep 3
-  adb exec-out screencap -p > "screens/$1.png"
   adb shell pidof "$pkg"
   adb shell uiautomator dump /sdcard/view.xml
   adb exec-out cat /sdcard/view.xml > "screens/$1.xml"
   grep -q "$2" "screens/$1.xml" || { echo "Missing $2 on $1"; return 1; }
+  adb exec-out screencap -p > "screens/$1.png"
 }
 tap() {
   local point
@@ -32,10 +32,6 @@ PY
   adb shell input tap $point
 }
 screen home "最近播放"
-adb shell input swipe 525 1340 525 690 600
-screen scrolled "为你推荐"
-adb shell input swipe 525 600 525 1480 320
-sleep 2
 tap home "下一首"
 screen next "红色来信"
 tap next "下一首"
@@ -54,3 +50,7 @@ tap restored "切换外观"
 screen dark "最近播放"
 tap dark "搜索"
 screen search "歌曲或艺人"
+tap search "主页"
+sleep 3
+adb shell input swipe 525 1260 525 840 180
+screen scrolled "为你推荐"
