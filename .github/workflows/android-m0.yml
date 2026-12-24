@@ -46,12 +46,30 @@ jobs:
           path: |
             android/AMDL-M0.apk
             android/SHA256SUMS
-      - name: Enable emulator acceleration
-        run: sudo chmod 666 /dev/kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: default
-          disable-animations: true
-          script: bash android/smoke.sh android/AMDL-M0.apk
+      - name: Install Android 14 image
+        timeout-minutes: 5
+        run: |
+          image='system-images;android-34;google_apis;x86_64'
+          sdkmanager 'emulator' "$image"
+          echo no | avdmanager create avd -n m0 -k "$image" --force
+      - name: Boot Android 14 with KVM
+        timeout-minutes: 4
+        run: |
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
+          pid=$!
+          for n in {1..60}; do
+            if ! kill -0 "$pid"; then break; fi
+            if [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then exit 0; fi
+            sleep 3
+          done
+          tail -80 "$RUNNER_TEMP/boot.log"
+          exit 1
+      - name: Check first launch and cold restart
+        timeout-minutes: 2
+        run: bash android/smoke.sh android/AMDL-M0.apk
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true
