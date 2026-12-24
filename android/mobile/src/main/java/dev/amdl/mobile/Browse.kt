@@ -58,8 +58,7 @@ fun Browse(page: Int, favorites: Int, theme: () -> Unit, dark: Boolean,
                         Text(songs[lead].artist, color = Color.White.copy(.85f), fontSize = 14.sp)
                     }
                     Box(Modifier.align(Alignment.BottomEnd).padding(17.dp).size(43.dp)
-                        .background(Color.White.copy(.28f), CircleShape)
-                        .border(.8.dp, Color.White.copy(.48f), CircleShape), contentAlignment = Alignment.Center) {
+                        .background(Color.White.copy(.28f), CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.PlayArrow, "打开精选", Modifier.size(29.dp), Color.White)
                     }
                 }

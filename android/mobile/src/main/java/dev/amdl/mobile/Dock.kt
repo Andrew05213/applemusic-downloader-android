@@ -43,9 +43,11 @@ private fun Lens(layer: GraphicsLayer, dark: Boolean, modifier: Modifier, childr
             }
         })
         Box(Modifier.matchParentSize().background(base.copy(if (blur) .48f else .96f))
-            .background(Brush.verticalGradient(listOf(Color.White.copy(.12f), Color.Transparent, Color.Black.copy(.035f))))
-            .border(.7.dp, Brush.linearGradient(listOf(Color.White.copy(if (dark) .35f else .95f),
-                Color.White.copy(.08f), Color.White.copy(.32f))), CircleShape))
+            .background(Brush.verticalGradient(
+                0f to Color.White.copy(if (dark) .13f else .42f),
+                .08f to Color.White.copy(if (dark) .055f else .15f),
+                .55f to Color.Transparent,
+                1f to Color.Black.copy(.035f))))
         children()
     }
 }
