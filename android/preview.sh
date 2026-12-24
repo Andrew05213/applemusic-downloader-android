@@ -14,14 +14,14 @@ screen() {
   adb shell pidof "$pkg"
   adb shell uiautomator dump /sdcard/view.xml
   adb exec-out cat /sdcard/view.xml > "screens/$1.xml"
-  grep -q "$2" "screens/$1.xml"
+  grep -q "$2" "screens/$1.xml" || { echo "Missing $2 on $1"; return 1; }
 }
 tap() {
   local point
   point=$(python3 - "$1" "$2" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 for node in ET.parse('screens/'+sys.argv[1]+'.xml').iter('node'):
-    if sys.argv[2] in (node.get('content-desc'), node.get('text')):
+    if any(sys.argv[2] in (node.get(k) or '') for k in ('content-desc','text')):
         a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
         print((a+c)//2,(b+d)//2)
         break

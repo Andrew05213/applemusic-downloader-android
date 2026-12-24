@@ -62,6 +62,11 @@ jobs:
     env:
       ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
+      - name: Reserve space for emulator userdata on the disposable GitHub runner
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc
+          df -h "$HOME"
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
