@@ -2,7 +2,7 @@
 set -euo pipefail
 pkg=dev.amdl.mobile.preview
 mkdir -p screens
-adb shell wm size 1080x2340
+adb shell wm size 1080x1920
 adb shell wm density 420
 adb shell cmd uimode night no
 adb shell input keyevent 82
@@ -32,6 +32,10 @@ PY
   adb shell input tap $point
 }
 screen home "最近播放"
+adb shell input swipe 525 1340 525 690 600
+screen scrolled "为你推荐"
+adb shell input swipe 525 600 525 1480 320
+sleep 2
 tap home "下一首"
 screen next "红色来信"
 tap next "下一首"

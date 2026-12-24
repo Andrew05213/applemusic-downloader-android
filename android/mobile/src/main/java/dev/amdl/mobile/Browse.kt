@@ -45,7 +45,7 @@ fun Browse(page: Int, favorites: Int, theme: () -> Unit, dark: Boolean,
         if (page < 2) {
             item {
                 val lead = if (page == 0) 0 else 7
-                Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(1.62f)
+                Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(1.86f)
                     .clip(RoundedCornerShape(20.dp)).clickable { pick(lead) }) {
                     Image(Art.current[lead], null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
                         alignment = Alignment.BottomCenter)
@@ -69,7 +69,7 @@ fun Browse(page: Int, favorites: Int, theme: () -> Unit, dark: Boolean,
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                     items((if (page == 0) listOf(1, 2, 3, 7, 6) else listOf(8, 3, 4, 2, 0))) { i ->
-                        Column(Modifier.fillParentMaxWidth(.416f).clickable { pick(i) }) {
+                        Column(Modifier.fillParentMaxWidth(.39f).clickable { pick(i) }) {
                             Cover(songs[i], Modifier.fillMaxWidth().aspectRatio(1f))
                             Spacer(Modifier.height(7.dp))
                             Title(songs[i])

@@ -36,16 +36,16 @@ private fun Lens(layer: GraphicsLayer, dark: Boolean, modifier: Modifier, childr
     val base = if (dark) Color(0xff202023) else Color.White
     Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }
         .shadow(12.dp, CircleShape, ambientColor = Color.Black.copy(.22f), spotColor = Color.Black.copy(.24f))
-        .clip(CircleShape)) {
+        .clip(CircleShape).background(base)) {
         if (blur) Box(Modifier.matchParentSize().blur(14.dp).drawBehind {
             scale(1.09f, 1.14f, center) {
                 translate(-origin.x, -origin.y) { drawLayer(layer) }
             }
         })
-        Box(Modifier.matchParentSize().background(base.copy(if (blur) .68f else .96f))
-            .background(Brush.verticalGradient(listOf(Color.White.copy(.16f), Color.Transparent, Color.Black.copy(.045f))))
-            .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.88f), Color.White.copy(.12f),
-                Color.White.copy(.52f))), CircleShape))
+        Box(Modifier.matchParentSize().background(base.copy(if (blur) .48f else .96f))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.12f), Color.Transparent, Color.Black.copy(.035f))))
+            .border(.7.dp, Brush.linearGradient(listOf(Color.White.copy(if (dark) .35f else .95f),
+                Color.White.copy(.08f), Color.White.copy(.32f))), CircleShape))
         children()
     }
 }
@@ -57,6 +57,11 @@ fun BoxScope.Dock(layer: GraphicsLayer, dark: Boolean, page: Int, compact: Boole
     val shrink by animateFloatAsState(if (compact) 1f else 0f, spring(.84f, 360f), label = "dock")
     val side = (16 + shrink * 9).dp
     val height = (64 - shrink * 10).dp
+    // Hide unblurred text in the gaps. Lenses still sample the original content layer.
+    val surface = MaterialTheme.colorScheme.background
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        .background(Brush.verticalGradient(0f to surface.copy(0f), .19f to surface, 1f to surface))
+        .navigationBarsPadding().height((174 - shrink * 10).dp))
     Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
         .widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = side, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
