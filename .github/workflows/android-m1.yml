@@ -1,0 +1,81 @@
+name: Android M1
+on:
+  push:
+    branches: [codex/android-m1-ui]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Assemble mobile preview
+        working-directory: android
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon :mobile:assembleDebug
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk AMDL-M1.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-M1.apk
+          sha256sum AMDL-M1.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AMDL-M1
+          path: |
+            android/AMDL-M1.apk
+            android/SHA256SUMS
+      - name: Install Android 14 image
+        timeout-minutes: 5
+        run: |
+          image='system-images;android-34;google_apis;x86_64'
+          sdkmanager 'emulator' "$image"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n m0 -k "$image" --force -p "$ANDROID_AVD_HOME/m0.avd"
+          if [[ ! -f "$ANDROID_AVD_HOME/m0.ini" ]]; then
+            test -f "$ANDROID_AVD_HOME/m0.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s/m0.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/m0.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx m0
+      - name: Boot Android 14 with KVM
+        timeout-minutes: 4
+        run: |
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
+          pid=$!
+          for n in {1..60}; do
+            if ! kill -0 "$pid"; then break; fi
+            if [[ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then exit 0; fi
+            sleep 3
+          done
+          tail -80 "$RUNNER_TEMP/boot.log"
+          exit 1
+      - name: Exercise preview and capture device screens
+        timeout-minutes: 4
+        run: bash android/preview.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screens/
+          if-no-files-found: warn
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true

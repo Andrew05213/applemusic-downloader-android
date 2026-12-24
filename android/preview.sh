@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+pkg=dev.amdl.mobile.preview
+mkdir -p screens
+adb shell wm size 1080x2340
+adb shell wm density 420
+adb shell cmd uimode night no
+adb shell input keyevent 82
+adb install -r android/AMDL-M1.apk
+adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
+screen() {
+  sleep 3
+  adb exec-out screencap -p > "screens/$1.png"
+  adb shell pidof "$pkg"
+  adb shell uiautomator dump /sdcard/view.xml
+  adb exec-out cat /sdcard/view.xml > "screens/$1.xml"
+  grep -q "$2" "screens/$1.xml"
+}
+tap() {
+  local point
+  point=$(python3 - "$1" "$2" <<'PY'
+import sys, re, xml.etree.ElementTree as ET
+for node in ET.parse('screens/'+sys.argv[1]+'.xml').iter('node'):
+    if sys.argv[2] in (node.get('content-desc'), node.get('text')):
+        a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
+        print((a+c)//2,(b+d)//2)
+        break
+else:
+    raise SystemExit("Missing: "+sys.argv[2])
+PY
+)
+  adb shell input tap $point
+}
+screen home "最近播放"
+tap home "下一首"
+screen next "红色来信"
+tap next "下一首"
+adb shell am force-stop "$pkg"
+adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
+sleep 4
+adb shell input tap 238 1920
+screen player "演示模式"
+tap player "歌词"
+screen lyrics "直到天色微亮"
+adb shell input keyevent 4
+sleep 2
+adb shell input keyevent 4
+screen restored "资料库"
+tap restored "切换外观"
+screen dark "最近播放"
+tap dark "搜索"
+screen search "歌曲或艺人"
