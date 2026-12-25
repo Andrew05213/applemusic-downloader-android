@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -84,16 +85,19 @@ class MusicActivity : ComponentActivity() {
 
 @Composable
 fun Music(dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> Unit) {
-    var index by rememberSaveable { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("preview_library_v1", 0) }
+    var index by rememberSaveable { mutableIntStateOf(songs.indexOfFirst { it.art == prefs.getInt("art", 0) }.coerceAtLeast(0)) }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var position by rememberSaveable { mutableFloatStateOf(72.5f) }
+    var position by rememberSaveable { mutableFloatStateOf(0f) }
     var running by rememberSaveable { mutableStateOf(false) }
-    var favorites by rememberSaveable { mutableIntStateOf(1) }
+    var favorites by rememberSaveable { mutableIntStateOf(prefs.getInt("favorites", 1)) }
     var compact by remember { mutableStateOf(false) }
     val song = songs[index]
     val back = rememberGraphicsLayer()
     val select: (Int) -> Unit = {
         index = it.mod(songs.size)
+        prefs.edit().putInt("art", songs[index].art).apply()
         position = 0f
     }
     LaunchedEffect(running, index) {
@@ -118,8 +122,8 @@ fun Music(dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> 
         AnimatedVisibility(open,
             enter = fadeIn(tween(300)) + slideInVertically(tween(440, easing = LinearOutSlowInEasing)) { it / 4 },
             exit = fadeOut(tween(240)) + slideOutVertically(tween(300)) { it / 4 }) {
-            Player(song, position, running, favorites and (1 shl index) != 0,
-                { favorites = favorites xor (1 shl index) }, { running = !running },
+            Player(song, position, running, favorites and (1 shl song.art) != 0,
+                { favorites = favorites xor (1 shl song.art); prefs.edit().putInt("favorites", favorites).apply() }, { running = !running },
                 { position = it.coerceIn(0f, song.length.toFloat()) }, select, { expand(false) })
         }
     }

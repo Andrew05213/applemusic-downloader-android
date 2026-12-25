@@ -41,7 +41,7 @@ fun Browse(page: Int, favorites: Int, theme: () -> Unit, dark: Boolean,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(pages[page], Modifier.weight(1f), fontWeight = FontWeight.ExtraBold, fontSize = grid.titleSize)
                 Action(if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                    "切换外观", 22, rose, theme)
+                    if (dark) "切换外观：当前深色" else "切换外观：当前浅色", 22, rose, theme)
             }
         }
         if (page < 2) {

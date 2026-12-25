@@ -96,7 +96,7 @@ fun Player(song: Song, position: Float, playing: Boolean, favorite: Boolean,
                         Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (tight) 14.sp else 17.sp, color = Color.White.copy(.72f))
                     }
                     Action(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        "收藏", 26, click = like)
+                        if (favorite) "取消收藏" else "收藏歌曲", 26, click = like)
                 }
                 Box(Modifier.fillMaxWidth().height(if (tight) 32.dp else 44.dp)
                     .pointerInput(song) { detectTapGestures { seek(it.x / size.width * song.length) } }

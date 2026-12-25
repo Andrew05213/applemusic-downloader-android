@@ -70,7 +70,7 @@ fun BoxScope.Dock(layer: GraphicsLayer, dark: Boolean, page: Int, compact: Boole
         Lens(layer, dark, mod.height(grid.mini)) {
             Row(Modifier.fillMaxSize().clickable(onClick = open).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Cover(song, Modifier.size(40.dp).semantics { contentDescription = "展开播放页" }, 10.dp)
+                Cover(song, Modifier.size(40.dp).semantics { contentDescription = "展开播放页，当前曲目：${song.title}" }, 10.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 9.dp)) { Title(song) }
                 Action(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (running) "暂停" else "播放", 28, click = toggle)

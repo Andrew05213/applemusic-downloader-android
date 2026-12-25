@@ -1,7 +1,7 @@
 name: Android M1
 on:
   push:
-    branches: [codex/android-m1-ui]
+    branches: [codex/android-m1-ui, 'beta/m1-*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +17,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Test bounded preview diagnostics (offline)
+        run: python3 -m unittest discover -s android -p 'test_preview_check.py'
       - name: Reuse previous branch build for capture-only changes
         id: previous
         env:
@@ -56,6 +58,11 @@ jobs:
             android/AMDL-M1.apk
             android/SHA256SUMS
   screenshots:
+    name: screenshot-${{ matrix.phase }}
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [navigation, layout]
     needs: preview
     runs-on: ubuntu-24.04
     timeout-minutes: 14
@@ -109,13 +116,13 @@ jobs:
           exit 1
       - name: Exercise preview and capture device screens
         timeout-minutes: 6
-        run: bash android/preview.sh
+        run: bash android/preview.sh "${{ matrix.phase }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.phase }}
           path: screens/
           if-no-files-found: warn
       - name: Stop emulator
         if: always()
-        run: adb emu kill || true
+        run: timeout 8s adb -s emulator-5554 emu kill || true
