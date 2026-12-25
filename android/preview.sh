@@ -12,7 +12,7 @@ adb shell settings put system screen_off_timeout 600000
 adb shell cmd package wait-for-handler --timeout 30000
 adb install -r android/AMDL-M1.apk
 adb shell cmd package compile -m speed -f "$pkg"
-timeout 40 adb shell am wait-for-broadcast-idle
+adb shell cmd package wait-for-handler --timeout 30000
 trap 'adb logcat -d -b events -s am_anr am_crash am_activity_launch_time || true' EXIT
 adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
 screen() {
