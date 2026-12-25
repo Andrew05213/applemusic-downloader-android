@@ -2,8 +2,8 @@
 set -euo pipefail
 pkg=dev.amdl.mobile.preview
 mkdir -p screens
-adb shell wm size 1080x2340
-adb shell wm density 420
+adb shell wm size 720x1560
+adb shell wm density 280
 adb shell cmd uimode night no
 adb shell input keyevent 82
 adb shell wm dismiss-keyguard
@@ -65,7 +65,7 @@ tap restored "搜索"
 screen search "歌曲或艺人"
 tap search "主页"
 sleep 3
-adb shell input swipe 525 1260 525 840 180
+adb shell input swipe 350 840 350 560 180
 screen scrolled "为你推荐"
 adb shell settings put system font_scale 1.3
 sleep 3

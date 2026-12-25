@@ -61,26 +61,10 @@ fun BoxScope.Dock(layer: GraphicsLayer, dark: Boolean, page: Int, compact: Boole
     val side = if (grid.wide) grid.margin else grid.margin - 4.dp + 5.dp * shrink
     val height = if (grid.iconOnly) grid.nav else grid.nav - 6.dp * shrink
     val surface = MaterialTheme.colorScheme.background
-    // Fade the *blurred copy* into the original scroll surface rather than painting a shelf.
-    var edge by remember { mutableStateOf(Offset.Zero) }
+    // Keep blur local to the lenses; avoid replaying the full list a third time.
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-        .onGloballyPositioned { edge = it.positionInRoot() }
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(Brush.verticalGradient(0f to Color.Transparent, .32f to Color.Black,
-                1f to Color.Black), blendMode = BlendMode.DstIn)
-        }
-        .background(surface).navigationBarsPadding().height(grid.reserve + 18.dp)) {
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            Box(Modifier.fillMaxSize().blur(22.dp).drawBehind {
-                translate(-edge.x, -edge.y) { drawLayer(layer) }
-            }.drawWithContent {
-                drawContent()
-                drawRect(surface.copy(.55f))
-            })
-        }
-    }
+        .background(Brush.verticalGradient(listOf(Color.Transparent, surface.copy(.85f))))
+        .navigationBarsPadding().height(grid.reserve + 18.dp))
 
     val mini: @Composable (Modifier) -> Unit = { mod ->
         Lens(layer, dark, mod.height(grid.mini)) {
