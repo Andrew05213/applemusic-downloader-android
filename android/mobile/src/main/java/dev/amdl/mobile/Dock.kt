@@ -57,52 +57,78 @@ fun BoxScope.Dock(layer: GraphicsLayer, dark: Boolean, page: Int, compact: Boole
                   song: Song, running: Boolean, navigate: (Int) -> Unit, open: () -> Unit,
                   toggle: () -> Unit, next: () -> Unit) {
     val shrink by animateFloatAsState(if (compact) 1f else 0f, spring(.84f, 360f), label = "dock")
-    val side = (16 + shrink * 9).dp
-    val height = (64 - shrink * 10).dp
-    // Hide unblurred text in the gaps. Lenses still sample the original content layer.
+    val grid = Grid.current
+    val side = if (grid.wide) grid.margin else grid.margin - 4.dp + 5.dp * shrink
+    val height = if (grid.iconOnly) grid.nav else grid.nav - 6.dp * shrink
     val surface = MaterialTheme.colorScheme.background
+    // Fade the *blurred copy* into the original scroll surface rather than painting a shelf.
+    var edge by remember { mutableStateOf(Offset.Zero) }
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-        .background(Brush.verticalGradient(0f to surface.copy(0f), .19f to surface, 1f to surface))
-        .navigationBarsPadding().height((174 - shrink * 10).dp))
-    Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-        .widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = side, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Lens(layer, dark, Modifier.fillMaxWidth().height(60.dp)) {
-            Row(Modifier.fillMaxSize().clickable(onClick = open).padding(horizontal = 10.dp),
+        .onGloballyPositioned { edge = it.positionInRoot() }
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(Brush.verticalGradient(0f to Color.Transparent, .32f to Color.Black,
+                1f to Color.Black), blendMode = BlendMode.DstIn)
+        }
+        .background(surface).navigationBarsPadding().height(grid.reserve + 18.dp)) {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            Box(Modifier.fillMaxSize().blur(22.dp).drawBehind {
+                translate(-edge.x, -edge.y) { drawLayer(layer) }
+            }.drawWithContent {
+                drawContent()
+                drawRect(surface.copy(.55f))
+            })
+        }
+    }
+
+    val mini: @Composable (Modifier) -> Unit = { mod ->
+        Lens(layer, dark, mod.height(grid.mini)) {
+            Row(Modifier.fillMaxSize().clickable(onClick = open).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Cover(song, Modifier.size(42.dp).semantics { contentDescription = "展开播放页" }, 10.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Title(song) }
+                Cover(song, Modifier.size(40.dp).semantics { contentDescription = "展开播放页" }, 10.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 9.dp)) { Title(song) }
                 Action(if (running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (running) "暂停" else "播放", 30, click = toggle)
-                Action(Icons.Rounded.SkipNext, "下一首", 29, click = next)
+                    if (running) "暂停" else "播放", 28, click = toggle)
+                if (grid.width >= 350.dp && grid.font <= 1.5f)
+                    Action(Icons.Rounded.SkipNext, "下一首", 27, click = next)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Lens(layer, dark, Modifier.weight(1f).height(height)) {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
-                    val cell = maxWidth / 4
-                    val offset by animateDpAsState(cell * page.coerceAtMost(3), spring(.78f, 430f), label = "selection")
-                    if (page < 4) Box(Modifier.offset(x = offset).width(cell).fillMaxHeight()
-                        .background(if (dark) Color.White.copy(.15f) else Color.Black.copy(.07f), CircleShape))
-                    Row {
-                        repeat(4) { i ->
-                            val color = if (page == i) rose else LocalContentColor.current
-                            Column(Modifier.width(cell).fillMaxHeight().clip(CircleShape).clickable { navigate(i) },
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                Icon(navIcons[i], null, Modifier.size(25.dp), tint = color)
-                                if (shrink < .65f) Text(pages[i], color = color, fontSize = 11.sp,
-                                    lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
-                                else Text(pages[i], color = color, fontSize = 10.sp, lineHeight = 12.sp)
-                            }
+    }
+    val tabs: @Composable (Modifier) -> Unit = { mod ->
+        Lens(layer, dark, mod.height(height)) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
+                val cell = maxWidth / pages.size
+                val offset by animateDpAsState(cell * page, spring(.91f, 410f), label = "selection")
+                Box(Modifier.offset(x = offset).width(cell).fillMaxHeight()
+                    .background(if (dark) Color.White.copy(.13f) else Color.Black.copy(.062f), CircleShape))
+                Row {
+                    pages.forEachIndexed { i, name ->
+                        val color by animateColorAsState(if (page == i) rose else LocalContentColor.current,
+                            tween(180), label = "tab tint")
+                        Column(Modifier.width(cell).fillMaxHeight().clip(CircleShape).clickable { navigate(i) },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(navIcons[i], if (grid.iconOnly) name else null, Modifier.size(24.dp), tint = color)
+                            if (!grid.iconOnly) Text(name, color = color, fontSize = 11.sp, maxLines = 1,
+                                lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-            Lens(layer, dark, Modifier.size(height)) {
-                Box(Modifier.fillMaxSize().clickable { navigate(4) }, contentAlignment = Alignment.Center) {
-                    Icon(navIcons[4], "搜索", Modifier.size(30.dp), tint = if (page == 4) rose else LocalContentColor.current)
-                }
-            }
+        }
+    }
+    val bounds = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().displayCutoutPadding()
+        .widthIn(max = if (grid.wide) 880.dp else 540.dp).fillMaxWidth()
+        .padding(horizontal = side, vertical = 9.dp)
+    if (grid.wide) {
+        Row(bounds, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            mini(Modifier.weight(1f))
+            tabs(Modifier.weight(1.1f))
+        }
+    } else {
+        Column(bounds, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            mini(Modifier.fillMaxWidth())
+            tabs(Modifier.fillMaxWidth())
         }
     }
 }

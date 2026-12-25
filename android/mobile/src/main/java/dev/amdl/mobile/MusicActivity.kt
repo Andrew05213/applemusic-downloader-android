@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,8 +70,12 @@ class MusicActivity : ComponentActivity() {
             MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = rose,
                 background = Color(0xff101012)) else lightColorScheme(primary = rose,
                 background = Color(0xfffafafa))) {
-                CompositionLocalProvider(Art provides covers, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-                    Music(dark, { dark = !dark }, expanded) { expanded = it }
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val grid = Rhythm(maxWidth, maxHeight, LocalDensity.current.fontScale)
+                    CompositionLocalProvider(Grid provides grid, Art provides covers,
+                        LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        Music(dark, { dark = !dark }, expanded) { expanded = it }
+                    }
                 }
             }
         }
@@ -115,7 +120,7 @@ fun Music(dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> 
             exit = fadeOut(tween(240)) + slideOutVertically(tween(300)) { it / 4 }) {
             Player(song, position, running, favorites and (1 shl index) != 0,
                 { favorites = favorites xor (1 shl index) }, { running = !running },
-                { position = it }, select, { expand(false) })
+                { position = it.coerceIn(0f, song.length.toFloat()) }, select, { expand(false) })
         }
     }
 }
@@ -130,7 +135,7 @@ fun Cover(song: Song, modifier: Modifier, radius: Dp = 10.dp) {
 
 @Composable
 fun Action(icon: ImageVector, label: String, size: Int = 25, color: Color = LocalContentColor.current, click: () -> Unit) {
-    IconButton(onClick = click, modifier = Modifier.size(maxOf(size + 8, 44).dp)) {
+    IconButton(onClick = click, modifier = Modifier.size(maxOf(size + 8, 48).dp)) {
         Icon(icon, label, Modifier.size(size.dp), tint = color)
     }
 }

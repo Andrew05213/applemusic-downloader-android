@@ -67,3 +67,20 @@ tap search "主页"
 sleep 3
 adb shell input swipe 525 1260 525 840 180
 screen scrolled "为你推荐"
+adb shell settings put system font_scale 1.3
+sleep 3
+screen large "展开播放页"
+tap large "展开播放页"
+screen large_player "演示模式"
+adb shell settings put system font_scale 1.0
+sleep 3
+adb shell wm user-rotation lock 1
+sleep 4
+screen landscape "直到天色微亮"
+python3 - <<'PY'
+import struct
+with open("screens/landscape.png","rb") as f:
+    w,h = struct.unpack(">II", f.read(24)[16:])
+assert w > h, (w,h)
+PY
+adb shell wm user-rotation free

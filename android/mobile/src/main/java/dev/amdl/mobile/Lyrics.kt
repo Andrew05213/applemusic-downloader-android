@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.*
 
 import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.Layout
 
 // Local timeline fixture. No streaming, account or system audio session.
 private val lines = listOf("沿着漫长的海岸", "风把影子吹散", "听见远方的列车", "穿过蓝色的夜晚",
@@ -31,34 +33,44 @@ private val lines = listOf("沿着漫长的海岸", "风把影子吹散", "听�
 @Composable
 fun Lyrics(position: Float, seek: (Float) -> Unit) {
     val line = (position / 5).toInt()
-    val progress = position / 5 - line
-    val current by animateFloatAsState(line.toFloat(), tween(410), label = "line")
+    val current by animateFloatAsState(line.toFloat(),
+        tween(420, easing = FastOutSlowInEasing), label = "line")
+    val first = (line - 5).coerceAtLeast(0)
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val step = (maxHeight / 7).coerceIn(48.dp, 70.dp)
-        for (i in (line - 5)..(line + 5)) {
-            if (i < 0) continue
-            val distance = abs(current - i)
-            val opacity = (1f - distance * .235f).coerceIn(0f,1f)
-            val active = i == line
-            val size by animateFloatAsState(if (active) 1f else .91f, tween(330), label = "focus")
-            key(i) {
-                Text(lines[i % lines.size], Modifier.offset(y = maxHeight * .43f + step * (i - current))
-                    .graphicsLayer {
-                        alpha = opacity
-                        scaleX = size; scaleY = size
-                        transformOrigin = TransformOrigin(0f, .5f)
-                    }.blur((distance - 1).coerceIn(0f, 3f).dp)
-                    .clickable { seek(i * 5f) }
-                    .drawWithContent {
-                        if (active) {
-                            clipRect(right = this.size.width * progress) { this@drawWithContent.drawContent() }
-                            drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(
-                                androidx.compose.ui.geometry.Offset.Zero, this.size), Paint().apply { alpha = .55f })
-                            clipRect(left = this.size.width * progress) { this@drawWithContent.drawContent() }
-                            drawContext.canvas.restore()
-                        } else drawContent()
-                    }, color = Color.White.copy(if (active) 1f else .74f),
-                    fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val font = (maxWidth.value / 12f).coerceIn(21f, 32f).sp
+        val gap = (maxHeight / 20).coerceIn(10.dp, 24.dp)
+        Layout(content = {
+            for (i in first..(line + 5)) key(i) {
+                val distance = abs(current - i)
+                val focus = (1f - distance).coerceIn(0f, 1f)
+                val text = lines[i % lines.size]
+                val end = ((position / 5 - i) * text.length).roundToInt().coerceIn(0, text.length)
+                val rich = androidx.compose.ui.text.buildAnnotatedString {
+                    append(text)
+                    if (end > 0 && i == line) addStyle(androidx.compose.ui.text.SpanStyle(color = Color.White), 0, end)
+                }
+                Text(rich, Modifier.graphicsLayer {
+                    alpha = (1f - distance * .215f).coerceIn(0f, 1f)
+                    scaleX = .93f + .07f * focus
+                    scaleY = scaleX
+                    transformOrigin = TransformOrigin(0f, .5f)
+                }.blur((distance - 1).coerceIn(0f, 2f).dp)
+                    .clickable { seek(i * 5f) },
+                    color = Color.White.copy(.67f), fontSize = font,
+                    lineHeight = font * 1.25f, fontWeight = FontWeight.Bold)
+            }
+        }) { children, bounds ->
+            val rows = children.map { it.measure(bounds.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)) }
+            val spacing = gap.roundToPx()
+            val offsets = rows.runningFold(0) { y, row -> y + row.height + spacing }
+            val centers = rows.mapIndexed { i, row -> offsets[i] + row.height / 2f }
+            val cursor = (current - first).coerceIn(0f, rows.lastIndex.toFloat())
+            val index = cursor.toInt()
+            val anchor = centers[index] + (centers.getOrElse(index + 1) { centers[index] } - centers[index]) * (cursor - index)
+            layout(bounds.maxWidth, bounds.maxHeight) {
+                rows.forEachIndexed { i, row ->
+                    row.placeRelative(0, (bounds.maxHeight * .46f - anchor + offsets[i]).roundToInt())
+                }
             }
         }
     }
