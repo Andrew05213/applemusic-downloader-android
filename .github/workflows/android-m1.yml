@@ -59,6 +59,10 @@ jobs:
             android/SHA256SUMS
   screenshots:
     needs: preview
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [playback, layout]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
@@ -100,7 +104,7 @@ jobs:
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check
           adb start-server
-          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
           pid=$!
           for n in {1..60}; do
             if ! kill -0 "$pid"; then break; fi
@@ -111,11 +115,18 @@ jobs:
           exit 1
       - name: Exercise preview and capture device screens
         timeout-minutes: 9
-        run: bash android/preview.sh
+        run: bash android/preview.sh ${{ matrix.suite }}
+      - name: Diagnose emulator failure
+        if: failure()
+        run: |
+          df -h "$HOME"
+          free -m
+          tail -40 "$RUNNER_TEMP/boot.log" || true
+          timeout 10 adb devices || true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.suite }}
           path: screens/
           if-no-files-found: warn
       - name: Stop emulator

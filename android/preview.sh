@@ -15,7 +15,8 @@ adb install -r android/AMDL-M2.apk
 adb install -r -t android/AMDL-tests.apk
 adb shell cmd package compile -m speed -f "$pkg"
 adb shell cmd package wait-for-handler --timeout 30000
-trap 'adb logcat -d -b events -s am_anr am_crash am_activity_launch_time || true' EXIT
+trap 'timeout 10 "$ANDROID_HOME/platform-tools/adb" logcat -d -b events -s am_anr am_crash am_activity_launch_time || true' EXIT
+if [[ ${1:-all} != layout ]]; then
 timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w dev.amdl.mobile.preview.test/androidx.test.runner.AndroidJUnitRunner | tee screens/tests.txt
 grep -Eq 'OK \([1-9][0-9]* tests?\)' screens/tests.txt
 # On the disposable emulator only, seed one completed track. No fixture data in the APK.
@@ -26,7 +27,10 @@ with wave.open("fixture.wav", "wb") as f:
     f.writeframes(bytes(16000 * 2 * 100))
 PY
 adb shell run-as "$pkg" mkdir -p files/music
-adb exec-in run-as "$pkg" dd of=files/music/48c655e1-7e7e-49e9-8b29-19fb4b38dc3f bs=65536 < fixture.wav
+adb push fixture.wav /data/local/tmp/fixture.wav
+adb shell "cat /data/local/tmp/fixture.wav | run-as $pkg dd of=files/music/48c655e1-7e7e-49e9-8b29-19fb4b38dc3f bs=65536"
+adb shell run-as "$pkg" wc -c files/music/48c655e1-7e7e-49e9-8b29-19fb4b38dc3f | grep -q '3200044'
+fi
 adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
 screen() {
   sleep 3
@@ -61,6 +65,7 @@ PY
   adb shell input tap $point
 }
 screen home "热门歌曲"
+if [[ ${1:-all} != layout ]]; then
 tap home "切换外观"
 screen dark "热门歌曲"
 tap dark "资料库"
@@ -80,15 +85,23 @@ screen downloads "音频直链"
 tap downloads "搜索"
 screen search "执行搜索"
 tap search "主页"
+fi
+if [[ ${1:-all} != playback ]]; then
+adb shell input swipe 350 840 350 560 180
+screen scrolled "资料库"
 adb shell settings put system font_scale 1.3
 sleep 3
-screen large "热门歌曲"
+screen large "资料库"
 adb shell settings put system font_scale 1.0
 sleep 3
 adb shell wm user-rotation lock 1
 sleep 4
 screen landscape "主页"
+python3 - <<'PY'
+import struct
+with open("screens/landscape.png","rb") as f:
+    w,h = struct.unpack(">II", f.read(24)[16:])
+assert w > h, (w,h)
+PY
 adb shell wm user-rotation free
-sleep 3
-adb shell input swipe 350 840 350 560 180
-screen scrolled "资料库"
+fi
