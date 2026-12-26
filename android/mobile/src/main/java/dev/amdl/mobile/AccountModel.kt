@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 
-internal enum class Shelf { Playlists, Songs, Tracks }
+internal enum class CloudShelf { Playlists, Songs, Tracks }
 
 internal class AccountModel(app: Application, private val offline: okhttp3.Call.Factory?) : AndroidViewModel(app) {
     constructor(app: Application) : this(app, null)
@@ -41,7 +41,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         private set
     var region by mutableStateOf<String?>(null)
         private set
-    var shelf by mutableStateOf(Shelf.Playlists)
+    var shelf by mutableStateOf(CloudShelf.Playlists)
         private set
     var playlist by mutableStateOf<CloudPlaylist?>(null)
         private set
@@ -96,7 +96,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         playlists = emptyList()
         songs = emptyList()
         playlist = null
-        shelf = Shelf.Playlists
+        shelf = CloudShelf.Playlists
     }
 
     private fun perform(action: Int) {
@@ -150,7 +150,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
                         client = authorized
                         region = storefront
                         membership = result.membership
-                        browse(Shelf.Playlists)
+                        browse(CloudShelf.Playlists)
                     }
                     2 -> canClear = false
                     5 -> Unit
@@ -176,9 +176,9 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         }
     }
 
-    fun browse(target: Shelf, selected: CloudPlaylist? = null) {
+    fun browse(target: CloudShelf, selected: CloudPlaylist? = null) {
         val session = client ?: return
-        if (target == Shelf.Tracks && selected == null) return
+        if (target == CloudShelf.Tracks && selected == null) return
         loading?.cancel()
         shelf = target
         playlist = selected
@@ -189,9 +189,9 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         loading = viewModelScope.launch {
             try {
                 when (target) {
-                    Shelf.Playlists -> playlists = session.playlists()
-                    Shelf.Songs -> songs = session.songs()
-                    Shelf.Tracks -> songs = session.tracks(checkNotNull(selected).id)
+                    CloudShelf.Playlists -> playlists = session.playlists()
+                    CloudShelf.Songs -> songs = session.songs()
+                    CloudShelf.Tracks -> songs = session.tracks(checkNotNull(selected).id)
                 }
             } catch (e: CloudLibrary.Failure) {
                 ensureActive()

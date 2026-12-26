@@ -20,7 +20,7 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
     val songs = model.songs
     val region = model.region
     fun back() {
-        if (model.shelf == Shelf.Tracks) model.browse(Shelf.Playlists)
+        if (model.shelf == CloudShelf.Tracks) model.browse(CloudShelf.Playlists)
         else { model.leave(); close() }
     }
     BackHandler { back() }
@@ -70,9 +70,9 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(model.shelf != Shelf.Songs, { model.browse(Shelf.Playlists) }, { Text("歌单") })
+                            FilterChip(model.shelf != CloudShelf.Songs, { model.browse(CloudShelf.Playlists) }, { Text("歌单") })
                             Spacer(Modifier.width(10.dp))
-                            FilterChip(model.shelf == Shelf.Songs, { model.browse(Shelf.Songs) }, { Text("歌曲") })
+                            FilterChip(model.shelf == CloudShelf.Songs, { model.browse(CloudShelf.Songs) }, { Text("歌曲") })
                             Spacer(Modifier.weight(1f))
                             Action(Icons.Rounded.Refresh, "刷新云端资料库") {
                                 model.browse(model.shelf, model.playlist)
@@ -83,7 +83,7 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
                     if (!model.fetching && model.error == null && playlists.isEmpty() && songs.isEmpty())
                         item { Text("此处还没有内容") }
                     items(playlists) { list ->
-                        Row(Modifier.fillMaxWidth().clickable { model.browse(Shelf.Tracks, list) }
+                        Row(Modifier.fillMaxWidth().clickable { model.browse(CloudShelf.Tracks, list) }
                             .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.QueueMusic, null, tint = rose)
                             Text(list.name, Modifier.weight(1f).padding(horizontal = 12.dp))

@@ -126,10 +126,10 @@ class AccountTest {
             until { !model.busy && model.region == "cn" && model.playlists.size == 1 }
             main {
                 assertEquals(Membership.Unknown, model.membership)
-                model.browse(Shelf.Tracks, model.playlists.single())
+                model.browse(CloudShelf.Tracks, model.playlists.single())
             }
             until { !model.fetching && model.songs.singleOrNull()?.id == "i.S" }
-            main { model.browse(Shelf.Songs) }
+            main { model.browse(CloudShelf.Songs) }
             until { !model.fetching && model.songs.singleOrNull()?.id == "i.S" }
             main { model.restore() }
             until { !model.busy && model.canClear && model.region == "cn" && model.playlists.size == 1 }
