@@ -61,18 +61,20 @@ private fun validateFields(fields: List<AuthField>, input: Map<Long, String>): S
 }
 
 @Composable
-fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, String>) -> Unit, cancel: () -> Unit) {
+fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, String>) -> Unit,
+                  cancel: () -> Unit, timeout: () -> Unit) {
     key(prompt.attempt, prompt.request, prompt.deadline) {
         val answers = remember { mutableStateMapOf<Long, TextFieldValue>() }
         var invalid by remember { mutableStateOf<String?>(null) }
         var sent by remember { mutableStateOf(false) }
         var closed by remember { mutableStateOf(false) }
         val onCancel by rememberUpdatedState(cancel)
-        fun dismiss() {
+        val onTimeout by rememberUpdatedState(timeout)
+        fun dismiss(expired: Boolean = false) {
             if (closed) return
             closed = true
             answers.clear()
-            onCancel()
+            if (expired) onTimeout() else onCancel()
         }
         DisposableEffect(Unit) { onDispose { answers.clear() } }
         LaunchedEffect(error, sent) { if (error != null) sent = false }
@@ -81,7 +83,7 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
             while (true) {
                 val left = prompt.deadline - SystemClock.elapsedRealtime()
                 if (left <= 0) {
-                    if (!sent) dismiss()
+                    if (!sent) dismiss(expired = true)
                     break
                 }
                 remaining = (left + 999) / 1000
@@ -140,7 +142,7 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
                             Button(onClick = {
                                 if (sent || closed) return@Button
                                 if (SystemClock.elapsedRealtime() >= prompt.deadline) {
-                                    dismiss()
+                                    dismiss(expired = true)
                                     return@Button
                                 }
                                 val values = answers.mapValues { it.value.text }.filterValues { it.isNotEmpty() }

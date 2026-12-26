@@ -10,14 +10,18 @@ adb shell settings put system screen_off_timeout 600000
 # The fresh emulator is still finishing setup after sys.boot_completed.
 adb shell cmd package wait-for-handler --timeout 30000
 if [[ ${1:-all} == account ]]; then
-  # Keep fixtures off the network and do not capture UI, logcat or assertion details.
+  # Keep fixtures off the network. Only report a fixed test name or a pass count.
   adb shell cmd connectivity airplane-mode enable
   adb install -r -t android/AMDL-fixture.apk
   adb install -r -t android/AMDL-fixture-tests.apk
   timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w \
     -e class dev.amdl.mobile.AccountTest \
     dev.amdl.mobile.fixture.test/androidx.test.runner.AndroidJUnitRunner |
-    tr -d '\r' | grep -Ex 'OK \(([2-9]|[1-9][0-9]+) tests\)'
+    tr -d '\r' | awk '
+      /^[0-9]+\) (accountPageStateTracksOnlyVerifiedSessions|restoreAndLogoutNeverCreateASession|deniedAndCancelledLoginsCannotRestore|onlyCurrentValidAnswersOpenTheLibrary)\(dev\.amdl\.mobile\.AccountTest\)$/ {print}
+      /^OK \(([4-9]|[1-9][0-9]+) tests\)$/ {print; ok=1}
+      END {if (!ok) exit 1}
+    '
   exit 0
 fi
 

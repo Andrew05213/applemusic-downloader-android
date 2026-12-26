@@ -1,6 +1,8 @@
 package dev.amdl.mobile
 
 import android.os.SystemClock
+import android.app.Application
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.IOException
 import java.util.concurrent.FutureTask
@@ -84,6 +86,59 @@ class AccountTest {
         assertEquals(Membership.Unknown, result.membership)
         assertNull(result.client)
         assertNull(WrapperNative.pending(owner))
+    }
+
+    private fun <T> main(block: () -> T): T {
+        val task = FutureTask<T> { block() }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(task)
+        return task.get(10, TimeUnit.SECONDS)
+    }
+
+    private fun until(condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + 15000
+        while (!main(condition)) {
+            if (SystemClock.elapsedRealtime() >= deadline) fail("Account state transition timed out")
+            SystemClock.sleep(50)
+        }
+    }
+
+    @Test fun accountPageStateTracksOnlyVerifiedSessions() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        // Neither the preview nor the fixture launcher may collect user input.
+        assertFalse(main { AccountModel(app).supported })
+        if (!BuildConfig.M3_FIXTURE) return
+        val model = main { AccountModel(app, offline).also { it.open() } }
+        fun answer(vararg values: String) = main {
+            val q = requireNotNull(model.prompt)
+            model.respond(q.buttons.single().id, q.fields.map { it.id }.zip(values.toList()).toMap())
+        }
+        try {
+            until { !model.busy && !model.canClear && model.region == null }
+            main { model.login() }
+            until { model.prompt?.kind == 4 }
+            main { model.timeout() }
+            until { !model.busy && model.prompt == null && model.error?.contains("超时") == true }
+            main { model.login() }
+            until { model.prompt?.kind == 4 }
+            answer(ACCOUNT, PASSWORD)
+            until { model.prompt?.kind == 5 }
+            answer("123456")
+            until { !model.busy && model.region == "cn" && model.playlists.size == 1 }
+            main {
+                assertEquals(Membership.Unknown, model.membership)
+                model.browse(Shelf.Tracks, model.playlists.single())
+            }
+            until { !model.fetching && model.songs.singleOrNull()?.id == "i.S" }
+            main { model.browse(Shelf.Songs) }
+            until { !model.fetching && model.songs.singleOrNull()?.id == "i.S" }
+            main { model.restore() }
+            until { !model.busy && model.canClear && model.region == "cn" && model.playlists.size == 1 }
+            main { model.logout() }
+            until { !model.busy && !model.canClear && model.region == null &&
+                model.songs.isEmpty() && model.playlists.isEmpty() }
+        } finally {
+            main { model.leave() }
+        }
     }
 
     @Test fun restoreAndLogoutNeverCreateASession() {

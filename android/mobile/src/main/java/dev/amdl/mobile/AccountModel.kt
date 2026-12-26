@@ -9,7 +9,8 @@ import kotlinx.coroutines.*
 
 internal enum class Shelf { Playlists, Songs, Tracks }
 
-internal class AccountModel(app: Application) : AndroidViewModel(app) {
+internal class AccountModel(app: Application, private val offline: okhttp3.Call.Factory?) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, null)
     private companion object {
         val ids = AtomicLong()
         const val LOGIN = 1
@@ -17,10 +18,15 @@ internal class AccountModel(app: Application) : AndroidViewModel(app) {
         const val LOGOUT = 3
     }
 
-    val supported by lazy { !BuildConfig.M3_FIXTURE && WrapperNative.ready }
+    // The fixture never runs from the launcher. An instrumentation test must supply its transport.
+    val supported by lazy { BuildConfig.M3_FIXTURE == (offline != null) && WrapperNative.ready }
     private var client: CloudLibrary? = null
     private var operation = 0L
     private var loading: Job? = null
+    private var verifying: Deferred<String>? = null
+    private var signingOut = false
+    var canClear by mutableStateOf(false)
+        private set
     private var checked = false
     private var cancelled = false
     var busy by mutableStateOf(false)
@@ -50,10 +56,24 @@ internal class AccountModel(app: Application) : AndroidViewModel(app) {
     fun logout() = perform(LOGOUT)
 
     fun cancel() {
-        if (operation == 0L) return
+        if (operation == 0L || signingOut) return
         cancelled = true
         prompt = null
+        verifying?.cancel()
         WrapperNative.cancel(operation)
+    }
+
+    fun timeout() {
+        cancel()
+        error = "验证已超时，请重新登录"
+    }
+
+    fun leave() {
+        cancel()
+        if (fetching) {
+            forget()
+            checked = false
+        }
     }
 
     fun respond(button: Long, fields: Map<Long, String>) {
@@ -62,6 +82,7 @@ internal class AccountModel(app: Application) : AndroidViewModel(app) {
         when (WrapperNative.submit(operation, request, button, fields)) {
             0 -> prompt = null
             3 -> error = "输入不符合本次验证要求，请检查后重试"
+            5 -> timeout()
             else -> cancel()
         }
     }
@@ -82,6 +103,8 @@ internal class AccountModel(app: Application) : AndroidViewModel(app) {
         if (!supported || busy) return
         val owner = ids.incrementAndGet()
         operation = owner
+        signingOut = action == LOGOUT
+        canClear = true
         busy = true
         checked = true
         cancelled = false
@@ -94,7 +117,10 @@ internal class AccountModel(app: Application) : AndroidViewModel(app) {
                         val dir = getApplication<Application>().noBackupFilesDir.resolve("account")
                         check(dir.isDirectory || dir.mkdirs())
                         ensureActive()
-                        WrapperNative.run(owner, action, dir.absolutePath, ::CloudLibrary)
+                        WrapperNative.run(owner, action, dir.absolutePath) { developer, user ->
+                            if (offline != null) CloudLibrary(developer, user, offline)
+                            else CloudLibrary(developer, user)
+                        }
                     }
                     try {
                         while (!worker.isCompleted) {
@@ -110,20 +136,24 @@ internal class AccountModel(app: Application) : AndroidViewModel(app) {
                 prompt = null
                 if (cancelled) return@launch
                 if (action == LOGOUT) {
-                    if (result.status != 2) error = "已清空内存，未能确认设备上的会话已注销"
+                    canClear = result.status != 2
+                    if (canClear) error = "已清空内存，未能确认设备上的会话已注销"
                     return@launch
                 }
                 when (result.status) {
                     1 -> {
                         val authorized = checkNotNull(result.client)
-                        val storefront = authorized.storefront()
+                        val storefront = supervisorScope {
+                            async { authorized.storefront() }.also { verifying = it }.await()
+                        }
                         if (cancelled) return@launch
                         client = authorized
                         region = storefront
                         membership = result.membership
                         browse(Shelf.Playlists)
                     }
-                    2, 5 -> Unit
+                    2 -> canClear = false
+                    5 -> Unit
                     3 -> error = "账号授权被拒绝，请检查登录信息"
                     6 -> error = "验证已超时，请重新登录"
                     7 -> error = "当前版本不支持这一步验证"
@@ -137,6 +167,8 @@ internal class AccountModel(app: Application) : AndroidViewModel(app) {
                 error = "无法访问本机账号服务"
             } finally {
                 if (!isActive) WrapperNative.cancel(owner)
+                verifying = null
+                signingOut = false
                 operation = 0
                 prompt = null
                 busy = false

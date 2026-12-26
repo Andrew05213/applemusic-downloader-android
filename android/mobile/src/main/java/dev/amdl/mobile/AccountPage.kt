@@ -21,7 +21,7 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
     val region = model.region
     fun back() {
         if (model.shelf == Shelf.Tracks) model.browse(Shelf.Playlists)
-        else { model.cancel(); close() }
+        else { model.leave(); close() }
     }
     BackHandler { back() }
     LaunchedEffect(model) { model.open() }
@@ -31,7 +31,7 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
                 Action(Icons.Rounded.ChevronLeft, "返回", 30, rose, ::back)
                 Text("Apple Music 账号", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
-                if (region != null) TextButton(model::logout) { Text("退出登录") }
+                if (model.canClear && !model.busy) TextButton(model::logout) { Text("退出登录") }
             }
             key(model.shelf, model.playlist?.id) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(margin),
@@ -101,5 +101,5 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
             }
         }
     }
-    model.prompt?.let { AccountDialog(it, model.error, model::respond, model::cancel) }
+    model.prompt?.let { AccountDialog(it, model.error, model::respond, model::cancel, model::timeout) }
 }
