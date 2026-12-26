@@ -71,10 +71,11 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
         val onCancel by rememberUpdatedState(cancel)
         val onTimeout by rememberUpdatedState(timeout)
         fun dismiss(expired: Boolean = false) {
-            if (closed) return
-            closed = true
-            answers.clear()
-            if (expired) onTimeout() else onCancel()
+            if (!closed) {
+                closed = true
+                answers.clear()
+                if (expired) onTimeout() else onCancel()
+            }
         }
         DisposableEffect(Unit) { onDispose { answers.clear() } }
         LaunchedEffect(error, sent) { if (error != null) sent = false }
@@ -90,7 +91,6 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
                 delay(minOf(1000L, left))
             }
         }
-        if (closed) return@key
         val unsupported = prompt.kind !in 1..5 ||
             prompt.fields.any { it.type !in 1..5 && it.type != 7 } ||
             prompt.buttons.any { it.enabled && it.role !in 1..4 } ||
@@ -102,7 +102,7 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
             5 -> "输入验证码"
             else -> "Apple 账户验证"
         }
-        Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(
+        if (!closed) Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(
             dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn
         )) {
             Surface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
@@ -140,17 +140,16 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
                     if (!unsupported && !sent) {
                         prompt.buttons.filter { it.role != CANCEL_ROLE }.forEach { button ->
                             Button(onClick = {
-                                if (sent || closed) return@Button
                                 if (SystemClock.elapsedRealtime() >= prompt.deadline) {
                                     dismiss(expired = true)
-                                    return@Button
-                                }
-                                val values = answers.mapValues { it.value.text }.filterValues { it.isNotEmpty() }
-                                invalid = validateFields(prompt.fields, values)
-                                if (invalid == null) {
-                                    sent = true
-                                    answers.clear()
-                                    submit(button.id, values)
+                                } else if (!sent && !closed) {
+                                    val values = answers.mapValues { it.value.text }.filterValues { it.isNotEmpty() }
+                                    invalid = validateFields(prompt.fields, values)
+                                    if (invalid == null) {
+                                        sent = true
+                                        answers.clear()
+                                        submit(button.id, values)
+                                    }
                                 }
                             }, enabled = button.enabled && button.label.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                                 Text(button.label)
