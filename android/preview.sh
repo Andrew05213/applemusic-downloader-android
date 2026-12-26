@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=dev.amdl.mobile.preview
-mkdir -p screens
 adb() { timeout 60 "$ANDROID_HOME/platform-tools/adb" "$@"; }
 adb shell wm size 720x1560
 adb shell wm density 280
@@ -11,7 +9,21 @@ adb shell wm dismiss-keyguard
 adb shell settings put system screen_off_timeout 600000
 # The fresh emulator is still finishing setup after sys.boot_completed.
 adb shell cmd package wait-for-handler --timeout 30000
-adb install -r android/AMDL-M2.apk
+if [[ ${1:-all} == account ]]; then
+  # Keep fixtures off the network and do not capture UI, logcat or assertion details.
+  adb shell cmd connectivity airplane-mode enable
+  adb install -r -t android/AMDL-fixture.apk
+  adb install -r -t android/AMDL-fixture-tests.apk
+  timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w \
+    -e class dev.amdl.mobile.AccountTest \
+    dev.amdl.mobile.fixture.test/androidx.test.runner.AndroidJUnitRunner |
+    tr -d '\r' | grep -Ex 'OK \(([2-9]|[1-9][0-9]+) tests\)'
+  exit 0
+fi
+
+pkg=dev.amdl.mobile.preview
+mkdir -p screens
+adb install -r android/AMDL-M3.apk
 adb install -r -t android/AMDL-tests.apk
 adb shell cmd package compile -m speed -f "$pkg"
 adb shell cmd package wait-for-handler --timeout 30000
@@ -70,6 +82,10 @@ tap home "切换外观"
 screen dark "热门歌曲"
 tap dark "资料库"
 screen library "导入音乐"
+tap library "Apple Music 账号"
+screen account "当前安装包未包含账号引擎"
+adb shell input keyevent 4
+sleep 2
 screen local "下载的音乐"
 tap local "下载的音乐"
 screen player "播放队列"

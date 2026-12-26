@@ -11,6 +11,10 @@ wrapper-arm64/
 
 # 构建产物与中间目录
 build/
+.gradle/
+.cxx/
+.externalNativeBuild/
+local.properties
 wsrc/
 wsrc2/
 *.tar.gz

@@ -1,34 +1,18 @@
-name: Android M2
+name: Android M3
 on:
   push:
     branches: [codex/android-m1-ui]
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   preview:
     runs-on: ubuntu-24.04
-    env:
-      ANDROID_AVD_HOME: /home/runner/.android/avd
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - name: Reuse previous branch build for capture-only changes
-        id: previous
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if git diff --quiet HEAD^ HEAD -- android/mobile android/gradle.properties android/settings.gradle; then
-            previous=$(gh run list --branch codex/android-m1-ui --commit "$(git rev-parse HEAD^)" -w android-m1.yml --json databaseId --jq '.[0].databaseId // empty' || true)
-            if [[ -n "$previous" ]] && gh run download "$previous" -n AMDL-M2 -D android; then
-              (cd android && sha256sum -c SHA256SUMS)
-              echo "reuse=true" >> "$GITHUB_OUTPUT"
-            fi
-          fi
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -40,29 +24,45 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - name: Assemble mobile preview
-        if: steps.previous.outputs.reuse != 'true'
+      - name: Assemble mobile and verify pinned account sources
         working-directory: android
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+          python3 fetch-auth.py
+          cmp mobile/build/wrapper-auth/LICENSE mobile/src/main/assets/wrapper-LICENSE.txt
           gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :mobile:testDebugUnitTest :mobile:assembleDebug :mobile:assembleDebugAndroidTest
-          cp mobile/build/outputs/apk/debug/mobile-debug.apk AMDL-M2.apk
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk AMDL-M3.apk
           cp mobile/build/outputs/apk/androidTest/debug/mobile-debug-androidTest.apk AMDL-tests.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-M2.apk
-          sha256sum AMDL-M2.apk AMDL-tests.apk > SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-M3.apk
+          sha256sum AMDL-M3.apk AMDL-tests.apk > SHA256SUMS
       - uses: actions/upload-artifact@v6
         with:
-          name: AMDL-M2
+          name: AMDL-M3
           path: |
-            android/AMDL-M2.apk
+            android/AMDL-M3.apk
             android/AMDL-tests.apk
             android/SHA256SUMS
+      - name: Assemble isolated account test fixture
+        working-directory: android
+        run: |
+          gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
+          mkdir -p fixture
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk fixture/AMDL-fixture.apk
+          cp mobile/build/outputs/apk/androidTest/debug/mobile-debug-androidTest.apk fixture/AMDL-fixture-tests.apk
+          cd fixture
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-fixture.apk
+          sha256sum AMDL-fixture.apk AMDL-fixture-tests.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: AMDL-M3-fixture
+          retention-days: 1
+          path: android/fixture/
   screenshots:
     needs: preview
     strategy:
       fail-fast: false
       matrix:
-        suite: [playback, layout]
+        suite: [playback, layout, account]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
@@ -78,8 +78,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: AMDL-M2
+          name: ${{ matrix.suite == 'account' && 'AMDL-M3-fixture' || 'AMDL-M3' }}
           path: android
+      - name: Verify selected APKs
+        working-directory: android
+        run: sha256sum -c SHA256SUMS
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -113,18 +116,18 @@ jobs:
           done
           tail -80 "$RUNNER_TEMP/boot.log"
           exit 1
-      - name: Exercise preview and capture device screens
+      - name: Exercise ${{ matrix.suite }} suite
         timeout-minutes: 9
         run: bash android/preview.sh ${{ matrix.suite }}
       - name: Diagnose emulator failure
-        if: failure()
+        if: failure() && matrix.suite != 'account'
         run: |
           df -h "$HOME"
           free -m
           tail -40 "$RUNNER_TEMP/boot.log" || true
           timeout 10 adb devices || true
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && matrix.suite != 'account'
         with:
           name: screenshots-${{ matrix.suite }}
           path: screens/

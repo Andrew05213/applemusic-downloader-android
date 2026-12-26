@@ -1,0 +1,175 @@
+package dev.amdl.mobile
+
+import android.app.Application
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.*
+
+internal enum class Shelf { Playlists, Songs, Tracks }
+
+internal class AccountModel(app: Application) : AndroidViewModel(app) {
+    private companion object {
+        val ids = AtomicLong()
+        const val LOGIN = 1
+        const val RESTORE = 2
+        const val LOGOUT = 3
+    }
+
+    val supported by lazy { !BuildConfig.M3_FIXTURE && WrapperNative.ready }
+    private var client: CloudLibrary? = null
+    private var operation = 0L
+    private var loading: Job? = null
+    private var checked = false
+    private var cancelled = false
+    var busy by mutableStateOf(false)
+        private set
+    var fetching by mutableStateOf(false)
+        private set
+    var prompt by mutableStateOf<Prompt?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var membership by mutableStateOf(Membership.Unknown)
+        private set
+    var region by mutableStateOf<String?>(null)
+        private set
+    var shelf by mutableStateOf(Shelf.Playlists)
+        private set
+    var playlist by mutableStateOf<CloudPlaylist?>(null)
+        private set
+    var playlists by mutableStateOf(emptyList<CloudPlaylist>())
+        private set
+    var songs by mutableStateOf(emptyList<CloudSong>())
+        private set
+
+    fun open() { if (!checked && supported) restore() }
+    fun login() = perform(LOGIN)
+    fun restore() = perform(RESTORE)
+    fun logout() = perform(LOGOUT)
+
+    fun cancel() {
+        if (operation == 0L) return
+        cancelled = true
+        prompt = null
+        WrapperNative.cancel(operation)
+    }
+
+    fun respond(button: Long, fields: Map<Long, String>) {
+        val request = prompt ?: return
+        error = null
+        when (WrapperNative.submit(operation, request, button, fields)) {
+            0 -> prompt = null
+            3 -> error = "输入不符合本次验证要求，请检查后重试"
+            else -> cancel()
+        }
+    }
+
+    private fun forget() {
+        loading?.cancel()
+        fetching = false
+        client = null
+        region = null
+        membership = Membership.Unknown
+        playlists = emptyList()
+        songs = emptyList()
+        playlist = null
+        shelf = Shelf.Playlists
+    }
+
+    private fun perform(action: Int) {
+        if (!supported || busy) return
+        val owner = ids.incrementAndGet()
+        operation = owner
+        busy = true
+        checked = true
+        cancelled = false
+        error = null
+        forget()
+        viewModelScope.launch {
+            try {
+                val result = supervisorScope {
+                    val worker = async(Dispatchers.IO) {
+                        val dir = getApplication<Application>().noBackupFilesDir.resolve("account")
+                        check(dir.isDirectory || dir.mkdirs())
+                        ensureActive()
+                        WrapperNative.run(owner, action, dir.absolutePath, ::CloudLibrary)
+                    }
+                    try {
+                        while (!worker.isCompleted) {
+                            if (cancelled) WrapperNative.cancel(owner)
+                            else if (action == LOGIN && prompt == null) prompt = WrapperNative.pending(owner)
+                            delay(80)
+                        }
+                        worker.await()
+                    } finally {
+                        if (!worker.isCompleted) WrapperNative.cancel(owner)
+                    }
+                }
+                prompt = null
+                if (cancelled) return@launch
+                if (action == LOGOUT) {
+                    if (result.status != 2) error = "已清空内存，未能确认设备上的会话已注销"
+                    return@launch
+                }
+                when (result.status) {
+                    1 -> {
+                        val authorized = checkNotNull(result.client)
+                        val storefront = authorized.storefront()
+                        if (cancelled) return@launch
+                        client = authorized
+                        region = storefront
+                        membership = result.membership
+                        browse(Shelf.Playlists)
+                    }
+                    2, 5 -> Unit
+                    3 -> error = "账号授权被拒绝，请检查登录信息"
+                    6 -> error = "验证已超时，请重新登录"
+                    7 -> error = "当前版本不支持这一步验证"
+                    else -> error = "未能完成账号验证，请稍后重试"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: CloudLibrary.Failure) {
+                if (!cancelled) error = e.message
+            } catch (_: Exception) {
+                error = "无法访问本机账号服务"
+            } finally {
+                if (!isActive) WrapperNative.cancel(owner)
+                operation = 0
+                prompt = null
+                busy = false
+            }
+        }
+    }
+
+    fun browse(target: Shelf, selected: CloudPlaylist? = null) {
+        val session = client ?: return
+        if (target == Shelf.Tracks && selected == null) return
+        loading?.cancel()
+        shelf = target
+        playlist = selected
+        fetching = true
+        error = null
+        songs = emptyList()
+        playlists = emptyList()
+        loading = viewModelScope.launch {
+            try {
+                when (target) {
+                    Shelf.Playlists -> playlists = session.playlists()
+                    Shelf.Songs -> songs = session.songs()
+                    Shelf.Tracks -> songs = session.tracks(checkNotNull(selected).id)
+                }
+            } catch (e: CloudLibrary.Failure) {
+                ensureActive()
+                if (e.status == 401 || e.status == 403) forget()
+                error = e.message
+            } finally {
+                if (isActive) fetching = false
+            }
+        }
+    }
+
+    override fun onCleared() { cancel(); forget() }
+}

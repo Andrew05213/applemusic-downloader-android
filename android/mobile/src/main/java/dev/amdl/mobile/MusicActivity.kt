@@ -41,6 +41,7 @@ class MusicActivity : ComponentActivity() {
     val library by viewModels<Library>()
     val directory by viewModels<Directory>()
     val downloads by viewModels<Downloads>()
+    private val account by viewModels<AccountModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +65,7 @@ class MusicActivity : ComponentActivity() {
                     val grid = Rhythm(maxWidth, maxHeight, LocalDensity.current.fontScale)
                     CompositionLocalProvider(Grid provides grid,
                         LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-                        Music(directory, library, downloads, playback, dark, {
+                        Music(directory, library, downloads, playback, account, dark, {
                             dark = !dark
                             prefs.edit().putBoolean("dark", dark).apply()
                         }, open) { expanded = it }
@@ -82,15 +83,21 @@ class MusicActivity : ComponentActivity() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Playback,
+private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Playback, account: AccountModel,
                   dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
+    var accountOpen by rememberSaveable { mutableStateOf(false) }
+    if (accountOpen) {
+        AccountPage(account) { accountOpen = false }
+        return
+    }
     var compact by remember { mutableStateOf(false) }
     val song = audio.current
     BackHandler(open || page != 0) { if (open) expand(false) else page = 0 }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         key(page) {
-            Browse(page, dir, lib, downloads, audio, theme, dark, { compact = it }, { page = it }) { items, index ->
+            Browse(page, dir, lib, downloads, audio, theme, dark, { compact = it }, { page = it },
+                { accountOpen = true }) { items, index ->
                 audio.play(items, index)
                 if (audio.current?.id == items.getOrNull(index)?.id) expand(true)
             }

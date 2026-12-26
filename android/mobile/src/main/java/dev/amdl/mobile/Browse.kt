@@ -27,7 +27,7 @@ private val regions = mapOf("cn" to "中国大陆", "us" to "美国", "jp" to "�
 @Composable
 fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio: Playback,
            theme: () -> Unit, dark: Boolean, compact: (Boolean) -> Unit, navigate: (Int) -> Unit,
-           pick: (List<Song>, Int) -> Unit) {
+           showAccount: () -> Unit, pick: (List<Song>, Int) -> Unit) {
     val grid = Grid.current
     val scroll = rememberLazyListState()
     val focus = LocalFocusManager.current
@@ -110,6 +110,16 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             ResultStatus(dir.matches, submit)
         }
         if (page == 2) {
+            item {
+                ListItem(
+                    headlineContent = { Text("Apple Music 账号") },
+                    supportingContent = { Text("订阅状态与云端资料库") },
+                    leadingContent = { Icon(Icons.Rounded.AccountCircle, null, tint = rose) },
+                    trailingContent = { Icon(Icons.Rounded.ChevronRight, null) },
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = showAccount),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+            }
             item {
                 Row(Modifier.padding(horizontal = grid.margin)) {
                     FilledTonalButton({ importer.launch(arrayOf("audio/*")) }, enabled = !lib.importing) {
