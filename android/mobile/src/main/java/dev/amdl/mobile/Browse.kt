@@ -1,34 +1,47 @@
 package dev.amdl.mobile
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
-import androidx.compose.foundation.lazy.*
-import androidx.compose.runtime.saveable.rememberSaveable
+private val regions = mapOf("cn" to "中国大陆", "us" to "美国", "jp" to "日本", "hk" to "香港", "tw" to "台湾", "gb" to "英国")
 
 @Composable
-fun Browse(page: Int, favorites: Int, theme: () -> Unit, dark: Boolean,
-           compact: (Boolean) -> Unit, pick: (Int) -> Unit) {
+fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio: Playback,
+           theme: () -> Unit, dark: Boolean, compact: (Boolean) -> Unit, navigate: (Int) -> Unit,
+           pick: (List<Song>, Int) -> Unit) {
     val grid = Grid.current
     val scroll = rememberLazyListState()
-    var query by rememberSaveable { mutableStateOf("") }
-    val dim = LocalContentColor.current.copy(alpha = .57f)
+    val focus = LocalFocusManager.current
+    val browser = LocalUriHandler.current
+    val dim = LocalContentColor.current.copy(alpha = .62f)
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), lib::importAudio)
+    val offline = downloads.completed + lib.local
+    val history = lib.history
+    val charts = dir.charts.songs
+    val submit = { focus.clearFocus(); dir.search() }
+    fun open(song: Song) { song.link?.let { runCatching { browser.openUri(it) } } }
+    fun play(list: List<Song>, i: Int) {
+        if (list[i].canPlay()) pick(list, i) else open(list[i])
+    }
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 100 }
             .collect { compact(it) }
@@ -40,70 +53,153 @@ fun Browse(page: Int, favorites: Int, theme: () -> Unit, dark: Boolean,
             Row(Modifier.fillMaxWidth().padding(grid.margin, 10.dp, grid.margin - 10.dp, 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(pages[page], Modifier.weight(1f), fontWeight = FontWeight.ExtraBold, fontSize = grid.titleSize)
+                if (page < 2 || page == 4) Box {
+                    var show by remember { mutableStateOf(false) }
+                    TextButton(onClick = { show = true }) {
+                        Text(regions[dir.country] ?: dir.country)
+                        Icon(Icons.Rounded.ExpandMore, "浏览地区", Modifier.size(18.dp))
+                    }
+                    DropdownMenu(show, { show = false }) {
+                        regions.forEach { (code, name) ->
+                            DropdownMenuItem({ Text(name) }, onClick = { show = false; dir.region(code) })
+                        }
+                    }
+                }
                 Action(if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                     "切换外观", 22, rose, theme)
             }
         }
+        if (page == 3) {
+            item { DownloadPanel(downloads, audio, lib, pick, navigate) }
+            return@LazyColumn
+        }
         if (page < 2) {
-            item {
-                val lead = if (page == 0) 0 else 7
-                Box(Modifier.padding(horizontal = grid.margin).fillMaxWidth().height((grid.width * .51f).coerceIn(180.dp, 270.dp) + 54.dp * (grid.font - 1f).coerceAtLeast(0f))
-                    .clip(RoundedCornerShape(grid.coverRadius)).clickable { pick(lead) }) {
-                    Image(Art.current[lead], null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-                        alignment = Alignment.BottomCenter)
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                        listOf(Color.Black.copy(.18f), Color.Transparent, Color.Black.copy(.65f)))))
-                    Text(if (page == 0) "今日精选" else "新歌推荐", Modifier.padding(18.dp, 14.dp),
-                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Column(Modifier.align(Alignment.BottomStart).padding(18.dp, 0.dp, 74.dp, 16.dp)) {
-                        Text(songs[lead].title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                        Text(songs[lead].artist, color = Color.White.copy(.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-                    }
-                    Box(Modifier.align(Alignment.BottomEnd).padding(17.dp).size(48.dp)
-                        .background(Color.White.copy(.28f), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.PlayArrow, "打开精选", Modifier.size(29.dp), Color.White)
-                    }
-                }
+            val hero = if (page == 0) history.ifEmpty { offline }.ifEmpty { charts } else charts
+            if (hero.isNotEmpty()) item {
+                Feature(hero.first(), if (page == 0 && history.isNotEmpty()) "上次播放" else
+                    if (hero.first().preview) "本区热门" else "本地音乐") { play(hero, 0) }
             }
-            item { Heading(if (page == 0) "最近播放" else "新歌速递") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = grid.margin),
-                    horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                    items((if (page == 0) listOf(1, 2, 3, 7, 6) else listOf(8, 3, 4, 2, 0))) { i ->
-                        Column(Modifier.width(grid.tile).clickable { pick(i) }) {
-                            Cover(songs[i], Modifier.fillMaxWidth().aspectRatio(1f))
-                            Spacer(Modifier.height(7.dp))
-                            Title(songs[i])
+            if (page == 0 && history.isNotEmpty()) {
+                item { Heading("最近播放") }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = grid.margin),
+                        horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                        itemsIndexed(history) { i, song ->
+                            Column(Modifier.width(grid.tile).clickable { play(history, i) }) {
+                                Cover(song, Modifier.fillMaxWidth().aspectRatio(1f))
+                                Spacer(Modifier.height(7.dp))
+                                Title(song)
+                            }
                         }
                     }
                 }
             }
-            item { Heading(if (page == 0) "为你推荐" else "编辑精选") }
+            if (page == 0 && history.isEmpty()) item {
+                TextButton(onClick = { navigate(2) }, Modifier.padding(horizontal = 10.dp)) { Text("从资料库导入音乐 ›") }
+            }
+            item { Heading(if (page == 0) "热门歌曲" else "本区热播榜") }
+            item { ResultStatus(dir.charts, dir::refresh) }
         }
         if (page == 4) item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(grid.margin, 8.dp),
-                shape = CircleShape, singleLine = true, placeholder = { Text("歌曲或艺人") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) })
+            OutlinedTextField(dir.query, { dir.query = it.take(2048); if (dir.query.isBlank()) dir.search() },
+                Modifier.fillMaxWidth().padding(grid.margin, 8.dp), shape = CircleShape,
+                singleLine = true, placeholder = { Text("歌曲、艺人或 Apple Music 链接", maxLines = 1) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit() }),
+                trailingIcon = { Action(Icons.Rounded.Search, "执行搜索", click = submit) })
+            ResultStatus(dir.matches, submit)
         }
-        if (page == 2) item { Heading("喜爱的歌曲") }
-        val entries = when (page) {
-            0 -> listOf(4, 5, 6, 7, 8, 3)
-            1 -> listOf(1, 8, 2, 4, 0)
-            2 -> songs.indices.filter { favorites and (1 shl it) != 0 }
-            3 -> emptyList()
-            else -> songs.indices.filter { (songs[it].title + " " + songs[it].artist).contains(query.trim(), true) }
-        }
-        if (entries.isEmpty()) item {
-            Text(when(page) { 3 -> "暂无下载任务"; 2 -> "点亮播放页的爱心，把歌曲加入资料库"; else -> "没有匹配的歌曲" },
-                Modifier.padding(20.dp), color = dim)
-        }
-        items(entries) { i ->
-            Row(Modifier.fillMaxWidth().clickable { pick(i) }.padding(grid.margin, 7.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Cover(songs[i], Modifier.size(53.dp), 7.dp)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Title(songs[i]) }
-                Icon(Icons.Rounded.PlayArrow, "打开歌曲", tint = rose)
+        if (page == 2) {
+            item {
+                Row(Modifier.padding(horizontal = grid.margin)) {
+                    FilledTonalButton({ importer.launch(arrayOf("audio/*")) }, enabled = !lib.importing) {
+                        Text(if (lib.importing) "正在导入…" else "导入音乐")
+                    }
+                    if (history.isNotEmpty()) TextButton(lib::clearHistory) { Text("清空最近播放") }
+                }
+                lib.error?.let { TextButton(lib::clearError) { Text(it) } }
+                Heading("本地音乐")
+                if (offline.isEmpty()) Text("导入的音频和已下载的文件会显示在这里。", Modifier.padding(grid.margin), color = dim)
             }
+        }
+        fun LazyListScope.tracks(entries: List<Song>, removable: Boolean = false) {
+            itemsIndexed(entries) { i, song ->
+                Row(Modifier.fillMaxWidth().clickable { play(entries, i) }.padding(grid.margin, 7.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Cover(song, Modifier.size(53.dp), 7.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Title(song) }
+                    if (song.preview && song.link != null)
+                        Action(Icons.Rounded.OpenInNew, "在 Apple Music 打开", 20, dim) { open(song) }
+                    if (removable && song.id.startsWith("local:")) {
+                        var confirm by remember(song.id) { mutableStateOf(false) }
+                        Action(Icons.Rounded.RemoveCircleOutline, "移出资料库", 20, dim) { confirm = true }
+                        if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+                            title = { Text("移出资料库？") }, text = { Text("将移除这首歌的收藏和历史记录，保留手机里的原文件。") },
+                            confirmButton = { TextButton({
+                                if (audio.queue.any { it.id == song.id }) audio.clear()
+                                lib.forget(song)
+                                confirm = false
+                            }) { Text("移出") } }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
+                    }
+                    if (song.canPlay()) Action(Icons.Rounded.PlayArrow,
+                        if (song.preview) "试听" else "播放歌曲", 24, rose) { play(entries, i) }
+                }
+            }
+        }
+        when (page) {
+            0 -> tracks(charts.take(8))
+            1 -> tracks(charts)
+            2 -> {
+                tracks(offline, true)
+                item { Heading("喜爱的歌曲") }
+                if (lib.favorites.isEmpty()) item { Text("点亮播放页的爱心即可收藏", Modifier.padding(grid.margin), color = dim) }
+                tracks(lib.favorites)
+            }
+            4 -> {
+                val term = dir.query.trim()
+                if (term.isNotEmpty()) {
+                    val local = offline.filter { it.title.contains(term, true) || it.artist.contains(term, true) }
+                    if (local.isNotEmpty()) {
+                        item { Heading("本地音乐") }
+                        tracks(local)
+                    }
+                }
+                if (dir.matches.songs.isNotEmpty()) item { Heading("Apple Music") }
+                tracks(dir.matches.songs)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultStatus(results: Results, retry: () -> Unit) {
+    if (results.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(Grid.current.margin))
+    else results.message?.let { message ->
+        Column(Modifier.padding(horizontal = Grid.current.margin, vertical = 12.dp)) {
+            Text(message, color = LocalContentColor.current.copy(.7f))
+            TextButton(retry) { Text("重试") }
+        }
+    }
+}
+
+@Composable
+private fun Feature(song: Song, caption: String, click: () -> Unit) {
+    val grid = Grid.current
+    Box(Modifier.padding(horizontal = grid.margin).fillMaxWidth()
+        .height((grid.width * .51f).coerceIn(180.dp, 270.dp) + 54.dp * (grid.font - 1f).coerceAtLeast(0f))
+        .clip(RoundedCornerShape(grid.coverRadius)).clickable(onClick = click)) {
+        Cover(song, Modifier.fillMaxSize(), grid.coverRadius)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(Color.Black.copy(.25f), Color.Transparent, Color.Black.copy(.74f)))))
+        Text(caption, Modifier.padding(18.dp, 14.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.align(Alignment.BottomStart).padding(18.dp, 0.dp, 74.dp, 16.dp)) {
+            Text(song.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text(song.artist + if (!song.preview) "" else if (song.canPlay()) " · 试听" else " · Apple Music",
+                color = Color.White.copy(.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+        }
+        Box(Modifier.align(Alignment.BottomEnd).padding(17.dp).size(48.dp)
+            .background(Color.White.copy(.28f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(if (song.canPlay()) Icons.Rounded.PlayArrow else Icons.Rounded.OpenInNew, "打开精选", Modifier.size(29.dp), Color.White)
         }
     }
 }
@@ -111,10 +207,12 @@ fun Browse(page: Int, favorites: Int, theme: () -> Unit, dark: Boolean,
 @Composable
 fun Title(song: Song) {
     Text(song.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(song.artist, fontSize = 13.sp, color = LocalContentColor.current.copy(.56f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text((if (!song.preview) "" else if (song.canPlay()) "试听 · " else "仅目录 · ") + song.artist,
+        fontSize = 13.sp, color = LocalContentColor.current.copy(.62f), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
 fun Heading(text: String) {
-    Text(text, Modifier.padding(horizontal = Grid.current.margin).padding(top = 24.dp, bottom = 10.dp), fontSize = Grid.current.sectionSize, fontWeight = FontWeight.Bold)
+    Text(text, Modifier.padding(horizontal = Grid.current.margin).padding(top = 24.dp, bottom = 10.dp),
+        fontSize = Grid.current.sectionSize, fontWeight = FontWeight.Bold)
 }

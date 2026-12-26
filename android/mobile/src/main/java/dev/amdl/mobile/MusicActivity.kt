@@ -1,47 +1,34 @@
 package dev.amdl.mobile
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
-
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.*
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.delay
+import coil.compose.AsyncImage
 
-data class Song(val title: String, val artist: String, val art: Int, val length: Int)
-val songs = listOf(
-    Song("落日巡游", "林屿 & The Coast", 0, 224),
-    Song("红色来信", "许知夏", 1, 198),
-    Song("Tidal", "Ocean Archive", 2, 252),
-    Song("月光落在山顶", "蒋川", 3, 188),
-    Song("Summer Radio", "No. 9", 4, 215),
-    Song("Blue Hour", "Miles Ray", 5, 242),
-    Song("一朵花的时间", "小满", 6, 206),
-    Song("深林", "空山乐队", 7, 264),
-    Song("Soft Metal", "NOVA", 8, 187)
+data class Song(
+    val id: String, val title: String, val artist: String, val artwork: String?,
+    val source: String?, val length: Int, val link: String?, val preview: Boolean
 )
 val rose = Color(0xFFFA3156)
 val pages = listOf("主页", "新发现", "资料库", "下载", "搜索")
@@ -49,88 +36,82 @@ val navIcons = listOf(Icons.Rounded.Home, Icons.Rounded.Explore, Icons.Rounded.L
     Icons.Rounded.FileDownload, Icons.Rounded.Search)
 
 class MusicActivity : ComponentActivity() {
+    val playback by viewModels<Playback>()
+    val library by viewModels<Library>()
+    val directory by viewModels<Directory>()
+    val downloads by viewModels<Downloads>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        playback.onPlayed = library::played
         setContent {
             val systemDark = isSystemInDarkTheme()
-            var dark by rememberSaveable { mutableStateOf(systemDark) }
+            val prefs = remember { getSharedPreferences("appearance", MODE_PRIVATE) }
+            var dark by remember { mutableStateOf(prefs.getBoolean("dark", systemDark)) }
             var expanded by rememberSaveable { mutableStateOf(false) }
+            val open = expanded && playback.current != null
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = !dark && !expanded
-                controller.isAppearanceLightNavigationBars = !dark && !expanded
-            }
-            val covers = remember {
-                val sheet = BitmapFactory.decodeResource(resources, R.drawable.records)
-                val side = sheet.width / 3
-                List(9) { Bitmap.createBitmap(sheet, it % 3 * side + 3, it / 3 * side + 3,
-                    side - 6, side - 6).asImageBitmap() }
+                controller.isAppearanceLightStatusBars = !dark && !open
+                controller.isAppearanceLightNavigationBars = !dark && !open
             }
             MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = rose,
                 background = Color(0xff101012)) else lightColorScheme(primary = rose,
                 background = Color(0xfffafafa))) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val grid = Rhythm(maxWidth, maxHeight, LocalDensity.current.fontScale)
-                    CompositionLocalProvider(Grid provides grid, Art provides covers,
+                    CompositionLocalProvider(Grid provides grid,
                         LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-                        Music(dark, { dark = !dark }, expanded) { expanded = it }
+                        Music(directory, library, downloads, playback, dark, {
+                            dark = !dark
+                            prefs.edit().putBoolean("dark", dark).apply()
+                        }, open) { expanded = it }
                     }
                 }
             }
         }
     }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) playback.pause()
+        super.onStop()
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Music(dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> Unit) {
-    var index by rememberSaveable { mutableIntStateOf(0) }
+private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Playback,
+                  dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var position by rememberSaveable { mutableFloatStateOf(72.5f) }
-    var running by rememberSaveable { mutableStateOf(false) }
-    var favorites by rememberSaveable { mutableIntStateOf(1) }
     var compact by remember { mutableStateOf(false) }
-    val song = songs[index]
-    val back = rememberGraphicsLayer()
-    val select: (Int) -> Unit = {
-        index = it.mod(songs.size)
-        position = 0f
-    }
-    LaunchedEffect(running, index) {
-        while (running) {
-            delay(100)
-            position += 0.1f
-            if (position >= song.length) select(index + 1)
-        }
-    }
+    val song = audio.current
     BackHandler(open || page != 0) { if (open) expand(false) else page = 0 }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(Modifier.fillMaxSize().drawWithContent {
-            back.record { this@drawWithContent.drawContent() }
-            drawLayer(back)
-        }) {
-            key(page) {
-                Browse(page, favorites, theme, dark, { compact = it }) { select(it); expand(true) }
+        key(page) {
+            Browse(page, dir, lib, downloads, audio, theme, dark, { compact = it }, { page = it }) { items, index ->
+                audio.play(items, index)
+                if (audio.current?.id == items.getOrNull(index)?.id) expand(true)
             }
         }
-        Dock(back, dark, page, compact, song, running, { page = it }, { expand(true) },
-            { running = !running }, { select(index + 1) })
-        AnimatedVisibility(open,
+        if (!WindowInsets.isImeVisible) Dock(dark, page, compact, song, audio.running, { page = it },
+            { expand(true) }, audio::toggle, { audio.select(audio.index + 1) })
+        AnimatedVisibility(open && song != null,
             enter = fadeIn(tween(300)) + slideInVertically(tween(440, easing = LinearOutSlowInEasing)) { it / 4 },
             exit = fadeOut(tween(240)) + slideOutVertically(tween(300)) { it / 4 }) {
-            Player(song, position, running, favorites and (1 shl index) != 0,
-                { favorites = favorites xor (1 shl index) }, { running = !running },
-                { position = it.coerceIn(0f, song.length.toFloat()) }, select, { expand(false) })
+            if (song != null) Player(song, audio, lib.favorites.any { it.id == song.id },
+                { lib.toggle(song) }, { expand(false) })
         }
     }
 }
-
-val Art = staticCompositionLocalOf<List<ImageBitmap>> { error("No covers") }
 
 @Composable
 fun Cover(song: Song, modifier: Modifier, radius: Dp = 10.dp) {
-    Image(Art.current[song.art], null, modifier.clip(RoundedCornerShape(radius)),
-        contentScale = ContentScale.Crop)
+    Box(modifier.clip(RoundedCornerShape(radius)).background(
+        Brush.linearGradient(listOf(Color(0xffbc5269), Color(0xff4a355a)))), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(.45f), tint = Color.White.copy(.7f))
+        if (song.artwork != null) AsyncImage(song.artwork, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+    }
 }
 
 @Composable

@@ -19,30 +19,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
-// Replay only the content layer behind each lens. Blur never touches controls.
 @Composable
-private fun Lens(layer: GraphicsLayer, dark: Boolean, modifier: Modifier, children: @Composable BoxScope.() -> Unit) {
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    val blur = android.os.Build.VERSION.SDK_INT >= 31
+private fun Lens(dark: Boolean, modifier: Modifier, children: @Composable BoxScope.() -> Unit) {
     val base = if (dark) Color(0xff202023) else Color.White
-    Box(modifier.onGloballyPositioned { origin = it.positionInRoot() }
+    Box(modifier
         .shadow(12.dp, CircleShape, ambientColor = Color.Black.copy(.22f), spotColor = Color.Black.copy(.24f))
-        .clip(CircleShape).background(base)) {
-        if (blur) Box(Modifier.matchParentSize().blur(14.dp).drawBehind {
-            scale(1.09f, 1.14f, center) {
-                translate(-origin.x, -origin.y) { drawLayer(layer) }
-            }
-        })
-        Box(Modifier.matchParentSize().background(base.copy(if (blur) .48f else .96f))
+        .clip(CircleShape).background(base.copy(.93f))) {
+        Box(Modifier.matchParentSize()
             .background(Brush.verticalGradient(
                 0f to Color.White.copy(if (dark) .13f else .42f),
                 .08f to Color.White.copy(if (dark) .055f else .15f),
@@ -53,21 +39,20 @@ private fun Lens(layer: GraphicsLayer, dark: Boolean, modifier: Modifier, childr
 }
 
 @Composable
-fun BoxScope.Dock(layer: GraphicsLayer, dark: Boolean, page: Int, compact: Boolean,
-                  song: Song, running: Boolean, navigate: (Int) -> Unit, open: () -> Unit,
+fun BoxScope.Dock(dark: Boolean, page: Int, compact: Boolean,
+                  song: Song?, running: Boolean, navigate: (Int) -> Unit, open: () -> Unit,
                   toggle: () -> Unit, next: () -> Unit) {
     val shrink by animateFloatAsState(if (compact) 1f else 0f, spring(.84f, 360f), label = "dock")
     val grid = Grid.current
     val side = if (grid.wide) grid.margin else grid.margin - 4.dp + 5.dp * shrink
     val height = if (grid.iconOnly) grid.nav else grid.nav - 6.dp * shrink
     val surface = MaterialTheme.colorScheme.background
-    // Keep blur local to the lenses; avoid replaying the full list a third time.
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
         .background(Brush.verticalGradient(listOf(Color.Transparent, surface.copy(.85f))))
-        .navigationBarsPadding().height(grid.reserve + 18.dp))
+        .navigationBarsPadding().height(if (song == null) grid.nav + 26.dp else grid.reserve + 18.dp))
 
     val mini: @Composable (Modifier) -> Unit = { mod ->
-        Lens(layer, dark, mod.height(grid.mini)) {
+        if (song != null) Lens(dark, mod.height(grid.mini)) {
             Row(Modifier.fillMaxSize().clickable(onClick = open).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Cover(song, Modifier.size(40.dp).semantics { contentDescription = "展开播放页" }, 10.dp)
@@ -80,7 +65,7 @@ fun BoxScope.Dock(layer: GraphicsLayer, dark: Boolean, page: Int, compact: Boole
         }
     }
     val tabs: @Composable (Modifier) -> Unit = { mod ->
-        Lens(layer, dark, mod.height(height)) {
+        Lens(dark, mod.height(height)) {
             BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
                 val cell = maxWidth / pages.size
                 val offset by animateDpAsState(cell * page, spring(.91f, 410f), label = "selection")
