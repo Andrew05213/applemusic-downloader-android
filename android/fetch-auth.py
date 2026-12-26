@@ -1,11 +1,11 @@
-"""Fetch only the pinned, standalone Wrapper account interaction layer."""
+"""Fetch only the pinned Wrapper interaction layer and Android account adapter."""
 import hashlib
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
-REV = "ce4f10cbd1f9c926b8dd9b8a1719be1c8e182a88"
+REV = "e65ee30b3bc86aa0498b93b2b53dee14e309c8cf"
 BASE = f"https://raw.githubusercontent.com/Andrew05213/wrapper/{REV}/"
 OUT = Path(__file__).resolve().parent / "mobile" / "build" / "wrapper-auth"
 FILES = {
@@ -13,18 +13,36 @@ FILES = {
     "lite/auth_interaction.cpp": "67f7e401db69708d0774f617f62058acb45a5d12a6eded7b1cdeaf46cae7e069",
     "lite/auth_interaction.h": "22557d7caa853b6e0b8e9d8fad075f830a0ef97ab936fa4ba28629ab8659eeda",
     "lite/auth_interaction_internal.h": "174d42ac43b6bb08fc789d5fa59e54878a66256c54a7c4e1e92bdcfeb06b7b00",
+    "android-account/provider.cpp": "7f976a3de8099b8e049ad3ddda1fdd29fe0f940c9fce59ed403a4cde165ddd9d",
+    "android-account/consumer-rules.pro": "93c14898c928e1198a723a5e9d0e30b97f057d1af21c427d13f04cfcae978f04",
+    "android-account/src/main/java/dev/amdl/wrapper/AccountProvider.java": "316d5df84eae54ec9e284c42860d157be21765811091eacc053dad5ce844d697",
+    "android-account/src/main/java/dev/amdl/wrapper/ActivityAuthorizer.java": "0d0f88f18cbb9f3bed268efa7dd80bcbe5c0b4b34db718b1b1e8b49f2ea68f01",
+    "android-account/src/main/java/dev/amdl/wrapper/SessionVault.java": "5c89a9352e5de2f0a4925f6d1e5d957b717781d44cd993a610884258ef45739b",
+    "android-account/src/main/java/dev/amdl/wrapper/Storefront.java": "4582231c3179c1c90a1debc739a05e273aab1d12216581a4f4ab5e74ad1b2c2e",
+    "android-account/src/musickit/java/dev/amdl/wrapper/MusicKitAuthorization.java": "d602e63ac696f81d16f1980d6e33b388acc2850d837cafe6216fd123a960e6ea",
 }
 
 
+def check_source_tree():
+    # Gradle compiles source directories recursively, not just our manifest.
+    # Fail closed on unexpected sources or links; do not delete local files.
+    for path in OUT.rglob("*"):
+        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+            raise SystemExit(f"Unexpected link in Wrapper build cache: {path}")
+        if path.suffix.lower() in {".java", ".kt", ".kts"} and path.relative_to(OUT).as_posix() not in FILES:
+            raise SystemExit(f"Unexpected Wrapper source: {path}. Clean {OUT} and retry.")
+
+
 def fetch(name, digest):
-    target = OUT / Path(name).name
+    target = OUT / name.removeprefix("lite/")
     if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
         return
     with urlopen(BASE + name, timeout=30) as response:
         data = response.read(65537)
     if len(data) > 65536 or hashlib.sha256(data).hexdigest() != digest:
         raise SystemExit(f"Wrapper {name} did not match pinned SHA-256")
-    with NamedTemporaryFile(dir=OUT, delete=False) as tmp:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
         tmp.write(data)
     try:
         os.replace(tmp.name, target)
@@ -34,6 +52,7 @@ def fetch(name, digest):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
+    check_source_tree()
     for path, expected in FILES.items():
         fetch(path, expected)
-    print(f"Verified Wrapper auth interaction and license: {REV}")
+    print(f"Verified {len(FILES)} Wrapper account files including license: {REV}")

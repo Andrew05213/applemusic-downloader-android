@@ -12,6 +12,17 @@ adb shell cmd package wait-for-handler --timeout 30000
 if [[ ${1:-all} == account ]]; then
   # Keep fixtures off the network. Only report a fixed test name or a pass count.
   adb shell cmd connectivity airplane-mode enable
+  (cd android/preview && sha256sum -c SHA256SUMS)
+  adb install -t android/preview/AMDL-M3.apk
+  adb install -t android/preview/AMDL-tests.apk
+  timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w \
+    -e m3IsolatedProvider true -e class dev.amdl.wrapper.ProviderTest \
+    dev.amdl.mobile.preview.test/androidx.test.runner.AndroidJUnitRunner |
+    tr -d '\r' | awk '
+      /^[0-9]+\) [a-zA-Z0-9_]+\(dev\.amdl\.wrapper\.ProviderTest\)$/ {print}
+      /^OK \(3 tests\)$/ {print "Wrapper Provider: " $0; ok=1}
+      END {if (!ok) exit 1}
+    '
   adb install -r -t android/AMDL-fixture.apk
   adb install -r -t android/AMDL-fixture-tests.apk
   timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w \
@@ -33,7 +44,9 @@ adb shell cmd package compile -m speed -f "$pkg"
 adb shell cmd package wait-for-handler --timeout 30000
 trap 'timeout 10 "$ANDROID_HOME/platform-tools/adb" logcat -d -b events -s am_anr am_crash am_activity_launch_time || true' EXIT
 if [[ ${1:-all} != layout ]]; then
-timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w dev.amdl.mobile.preview.test/androidx.test.runner.AndroidJUnitRunner | tee screens/tests.txt
+timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w \
+  -e class dev.amdl.mobile.AccountTest,dev.amdl.mobile.PlaybackTest \
+  dev.amdl.mobile.preview.test/androidx.test.runner.AndroidJUnitRunner | tee screens/tests.txt
 grep -Eq 'OK \([1-9][0-9]* tests?\)' screens/tests.txt
 # On the disposable emulator only, seed one completed track. No fixture data in the APK.
 python3 - <<'PY'
@@ -87,7 +100,11 @@ screen dark "热门歌曲"
 tap dark "资料库"
 screen library "导入音乐"
 tap library "Apple Music 账号"
-screen account "当前安装包未包含账号引擎"
+screen account "此版本未配置 MusicKit 认证组件和令牌服务"
+if grep -qE '前往 Apple Music 授权|恢复已有会话|退出登录' screens/account.xml; then
+  echo 'Unexpected authorization action in unconfigured preview'
+  exit 1
+fi
 adb shell input keyevent 4
 sleep 2
 screen local "下载的音乐"
@@ -107,7 +124,8 @@ screen search "执行搜索"
 tap search "主页"
 fi
 if [[ ${1:-all} != playback ]]; then
-adb shell input swipe 350 840 350 560 180
+# Start in the list margin to avoid activating a song on slow emulators.
+adb shell input swipe 18 1020 18 530 550
 screen scrolled "资料库"
 adb shell settings put system font_scale 1.3
 sleep 3

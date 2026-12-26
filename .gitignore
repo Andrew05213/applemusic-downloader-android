@@ -15,6 +15,7 @@ build/
 .cxx/
 .externalNativeBuild/
 local.properties
+*.aar
 wsrc/
 wsrc2/
 *.tar.gz

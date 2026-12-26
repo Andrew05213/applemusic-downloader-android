@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,26 +37,26 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
             key(model.shelf, model.playlist?.id) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(margin),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (!model.supported) {
-                        item {
-                            Icon(Icons.Rounded.CloudOff, null, Modifier.size(40.dp), tint = rose)
-                            Spacer(Modifier.height(16.dp))
-                            Text("当前安装包未包含账号引擎", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(8.dp))
-                            Text("暂时无法登录、查看订阅或同步云端资料库。你仍可使用搜索、试听和本地音乐。",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        return@LazyColumn
-                    }
                     if (model.busy || model.fetching) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     if (model.busy) item { Text("正在验证账号…") }
                     model.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                     if (region == null) {
                         if (!model.busy) item {
-                            Text("登录后可查看云端歌单与歌曲。此操作不会更改浏览地区。")
-                            Spacer(Modifier.height(18.dp))
-                            Button(model::login, Modifier.fillMaxWidth()) { Text("登录 Apple Music") }
-                            TextButton(model::restore, Modifier.fillMaxWidth()) { Text("恢复已有会话") }
+                            val missing = model.missingAuthorization
+                            if (missing != null) {
+                                Icon(Icons.Rounded.CloudOff, null, Modifier.size(40.dp), tint = rose)
+                                Spacer(Modifier.height(16.dp))
+                                Text("暂时无法登录", style = MaterialTheme.typography.titleLarge)
+                                Spacer(Modifier.height(8.dp))
+                                Text("$missing。你仍可使用搜索、试听和本地音乐。",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                Text("授权后可查看云端歌单与歌曲。此操作不会更改浏览地区。")
+                                Spacer(Modifier.height(18.dp))
+                                Button(model::login, Modifier.fillMaxWidth()) { Text("前往 Apple Music 授权") }
+                            }
+                            if (model.canRestore)
+                                TextButton(model::restore, Modifier.fillMaxWidth()) { Text("恢复已有会话") }
                         }
                         return@LazyColumn
                     }
@@ -85,7 +86,7 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
                     items(playlists) { list ->
                         Row(Modifier.fillMaxWidth().clickable { model.browse(CloudShelf.Tracks, list) }
                             .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.QueueMusic, null, tint = rose)
+                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = rose)
                             Text(list.name, Modifier.weight(1f).padding(horizontal = 12.dp))
                             Icon(Icons.Rounded.ChevronRight, "查看歌单")
                         }

@@ -110,7 +110,9 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Plain text only. A URL or suggested action is never an instruction.
                     Text(prompt.title.ifBlank { fallback }, style = MaterialTheme.typography.titleLarge)
-                    if (prompt.message.isNotBlank()) Text(prompt.message)
+                    if (!BuildConfig.M3_FIXTURE && prompt.kind == 1) {
+                        Text("前往 Apple Music，授权此应用读取你的云端资料库？")
+                    } else if (prompt.message.isNotBlank()) Text(prompt.message)
                     if (unsupported) {
                         Text("此验证方式暂不支持，本次登录将结束。")
                     } else if (!sent) {
@@ -152,7 +154,7 @@ fun AccountDialog(prompt: Prompt, error: String?, submit: (Long, Map<Long, Strin
                                     }
                                 }
                             }, enabled = button.enabled && button.label.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                                Text(button.label)
+                                Text(if (!BuildConfig.M3_FIXTURE && prompt.kind == 1) "继续" else button.label)
                             }
                         }
                     }

@@ -34,6 +34,17 @@ jobs:
           cp mobile/build/outputs/apk/debug/mobile-debug.apk AMDL-M3.apk
           cp mobile/build/outputs/apk/androidTest/debug/mobile-debug-androidTest.apk AMDL-tests.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-M3.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 AMDL-M3.apk
+          for abi in arm64-v8a x86_64; do
+            so="$RUNNER_TEMP/account-$abi.so"
+            unzip -p AMDL-M3.apk "lib/$abi/libamdl_account.so" > "$so"
+            readelf -lW "$so" | awk '$1=="LOAD" {print $NF}' > "$so.align"
+            test -s "$so.align"
+            while read -r alignment; do
+              test "$((alignment))" -ge 16384
+            done < "$so.align"
+            nm -D --defined-only "$so" | grep -F 'Java_dev_amdl_wrapper_AccountProvider_bind'
+          done
           sha256sum AMDL-M3.apk AMDL-tests.apk > SHA256SUMS
       - uses: actions/upload-artifact@v6
         with:
@@ -83,6 +94,11 @@ jobs:
       - name: Verify selected APKs
         working-directory: android
         run: sha256sum -c SHA256SUMS
+      - uses: actions/download-artifact@v7
+        if: matrix.suite == 'account'
+        with:
+          name: AMDL-M3
+          path: android/preview
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools

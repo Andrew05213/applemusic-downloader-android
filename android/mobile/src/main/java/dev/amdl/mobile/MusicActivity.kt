@@ -45,6 +45,7 @@ class MusicActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WrapperNative.attach(this)
         enableEdgeToEdge()
         playback.onPlayed = library::played
         setContent {

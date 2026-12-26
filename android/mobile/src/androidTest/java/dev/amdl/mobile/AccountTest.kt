@@ -41,13 +41,16 @@ class AccountTest {
 
     @Before fun checkProvider() {
         // Never submit fixture input to a regular build with a real provider.
-        assertEquals(BuildConfig.M3_FIXTURE, WrapperNative.ready)
+        assertTrue(WrapperNative.ready)
+        assertFalse(WrapperNative.providerBound)
+        assertFalse(WrapperNative.canLogin)
         if (BuildConfig.M3_FIXTURE) assertNoSession(SIGNED_OUT, execute(LOGOUT))
     }
 
     private fun execute(action: Int, interact: () -> Unit = {}): SessionResult {
         val task = FutureTask {
-            WrapperNative.run(owner, action, "") { dev, user -> CloudLibrary(dev, user, offline) }
+            val dir = InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir
+            WrapperNative.run(owner, action, dir.absolutePath) { dev, user -> CloudLibrary(dev, user, offline) }
         }
         val thread = Thread(task, "offline-account-test")
         thread.start()

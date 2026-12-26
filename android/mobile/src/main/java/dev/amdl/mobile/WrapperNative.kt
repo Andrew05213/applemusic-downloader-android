@@ -1,6 +1,9 @@
 package dev.amdl.mobile
 
+import android.app.Activity
 import android.os.SystemClock
+import dev.amdl.wrapper.AccountProvider
+import dev.amdl.wrapper.ActivityAuthorizer
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 
@@ -22,6 +25,38 @@ internal object WrapperNative {
     private external fun answer(owner: Long, attempt: Long, request: Long, button: Long, ids: LongArray, values: Array<ByteArray>): Int
     external fun cancel(owner: Long)
     val ready: Boolean get() = linked && available()
+
+    // Process-scoped registration. The SDK authorizer holds only a weak Activity reference.
+    // Recreating the screen must not release native state during an authorization flight.
+    private var provider: AccountProvider? = null
+    private var ui: ActivityAuthorizer? = null
+    val providerBound get() = provider != null
+    val canRestore get() = providerBound && BuildConfig.TOKEN_SERVICE_URL.isNotEmpty()
+    val canLogin get() = canRestore && ui != null
+
+    fun attach(activity: Activity) {
+        if (BuildConfig.M3_FIXTURE || !ready) return
+        if (providerBound) {
+            ui?.attach(activity)
+            return
+        }
+        val authorizer = try { musicKitUi(activity) }
+            catch (_: LinkageError) { null }
+            catch (_: RuntimeException) { null }
+        val tokens = BuildConfig.TOKEN_SERVICE_URL.takeIf { it.isNotEmpty() }?.let { url ->
+            val service = DeveloperTokenService(url)
+            AccountProvider.DeveloperTokens { service.fetch() }
+        }
+        try {
+            val instance = AccountProvider(activity.applicationContext, tokens, authorizer, null)
+            if (instance.bind()) {
+                provider = instance
+                ui = authorizer
+            }
+        } catch (_: LinkageError) {
+            // Missing native entry points must not prevent playback or local library use.
+        }
+    }
 
     private fun DataInputStream.text(limit: Int): String {
         val n = readInt()

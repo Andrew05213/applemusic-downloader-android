@@ -4,8 +4,21 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
 }
 def fixture = providers.gradleProperty('m3Fixture').getOrElse('false') == 'true'
+def accountDir = file('build/wrapper-auth/android-account')
 def providerPath = fixture ? file('src/androidTest/cpp/fixture.cpp').absolutePath :
-    providers.gradleProperty('amdlAccountProvider').getOrElse('')
+    new File(accountDir, 'provider.cpp').absolutePath
+def sdkPath = providers.gradleProperty('musicKitAuthAar').getOrElse('')
+def serviceUrl = providers.gradleProperty('musicKitTokenUrl').getOrElse('')
+def withSdk = !sdkPath.isEmpty()
+if (fixture && (withSdk || serviceUrl)) {
+    throw new GradleException('Offline fixtures cannot use MusicKit or a token service')
+}
+if (withSdk && (!sdkPath.endsWith('.aar') || !file(sdkPath).isFile())) {
+    throw new GradleException('musicKitAuthAar must point to the licensed authentication AAR')
+}
+if (serviceUrl && !(serviceUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]+)*\/?/)) {
+    throw new GradleException('musicKitTokenUrl must be a public HTTPS endpoint without credentials, query or fragment')
+}
 android {
     namespace 'dev.amdl.mobile'
     compileSdk 35
@@ -14,9 +27,11 @@ android {
         applicationId = fixture ? 'dev.amdl.mobile.fixture' : 'dev.amdl.mobile.preview'
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName '0.3.0-alpha.1'
+        versionCode 4
+        versionName '0.3.0-alpha.2'
         buildConfigField 'boolean', 'M3_FIXTURE', fixture.toString()
+        buildConfigField 'boolean', 'MUSIC_KIT_ENABLED', withSdk.toString()
+        buildConfigField 'String', 'TOKEN_SERVICE_URL', '"' + serviceUrl + '"'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         externalNativeBuild {
             cmake {
@@ -33,6 +48,19 @@ android {
         }
     }
     buildFeatures { compose true; buildConfig true }
+    sourceSets {
+        main {
+            java.srcDir new File(accountDir, 'src/main/java')
+            java.srcDir(withSdk ? 'src/withMusicKit/java' : 'src/noMusicKit/java')
+            if (withSdk) java.srcDir new File(accountDir, 'src/musickit/java')
+        }
+    }
+    buildTypes {
+        release {
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                new File(accountDir, 'consumer-rules.pro'), 'proguard-rules.pro'
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -40,6 +68,7 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
+    if (withSdk) implementation files(sdkPath)
     implementation platform('androidx.compose:compose-bom:2024.12.01')
     implementation 'androidx.activity:activity-compose:1.9.3'
     implementation 'androidx.compose.material3:material3'

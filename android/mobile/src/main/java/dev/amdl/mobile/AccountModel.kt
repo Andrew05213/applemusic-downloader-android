@@ -19,7 +19,18 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
     }
 
     // The fixture never runs from the launcher. An instrumentation test must supply its transport.
-    val supported by lazy { BuildConfig.M3_FIXTURE == (offline != null) && WrapperNative.ready }
+    private val fixture get() = BuildConfig.M3_FIXTURE && offline != null && WrapperNative.ready
+    val supported get() = fixture || (offline == null && WrapperNative.providerBound)
+    val canLogin get() = fixture || (supported && WrapperNative.canLogin)
+    val canRestore get() = fixture || (supported && WrapperNative.canRestore)
+    val missingAuthorization: String? get() = when {
+        canLogin -> null
+        !supported -> "本机账号组件未能启动"
+        !canRestore && !BuildConfig.MUSIC_KIT_ENABLED -> "此版本未配置 MusicKit 认证组件和令牌服务"
+        !canRestore -> "此版本未配置令牌服务"
+        !BuildConfig.MUSIC_KIT_ENABLED -> "此版本未包含 MusicKit 认证组件"
+        else -> "MusicKit 认证组件未能启动"
+    }
     private var client: CloudLibrary? = null
     private var operation = 0L
     private var loading: Job? = null
@@ -51,7 +62,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         private set
 
     fun open() { if (!checked && supported) restore() }
-    fun login() = perform(LOGIN)
+    fun login() { if (canLogin) perform(LOGIN) }
     fun restore() = perform(RESTORE)
     fun logout() = perform(LOGOUT)
 
@@ -125,7 +136,14 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
                     try {
                         while (!worker.isCompleted) {
                             if (cancelled) WrapperNative.cancel(owner)
-                            else if (action == LOGIN && prompt == null) prompt = WrapperNative.pending(owner)
+                            else if (action == LOGIN && prompt == null) {
+                                val next = WrapperNative.pending(owner)
+                                if (next != null && !fixture && (next.kind != 1 || next.fields.isNotEmpty())) {
+                                    // The app may request consent only. Apple handles all credential input.
+                                    cancel()
+                                    error = "请通过 Apple 授权界面完成验证"
+                                } else prompt = next
+                            }
                             delay(80)
                         }
                         worker.await()
@@ -141,6 +159,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
                     return@launch
                 }
                 when (result.status) {
+                    0 -> error = if (!canRestore) null else "授权服务暂不可用，请检查 MusicKit 和令牌服务"
                     1 -> {
                         val authorized = checkNotNull(result.client)
                         val storefront = supervisorScope {
@@ -154,7 +173,8 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
                     }
                     2 -> canClear = false
                     5 -> Unit
-                    3 -> error = "账号授权被拒绝，请检查登录信息"
+                    3 -> error = "Apple Music 授权被拒绝，请重新授权或退出本机账号"
+                    4 -> error = "无法完成验证，请检查网络连接和本机安全存储"
                     6 -> error = "验证已超时，请重新登录"
                     7 -> error = "当前版本不支持这一步验证"
                     else -> error = "未能完成账号验证，请稍后重试"
