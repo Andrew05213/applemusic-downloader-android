@@ -28,7 +28,8 @@ import coil.compose.AsyncImage
 
 data class Song(
     val id: String, val title: String, val artist: String, val artwork: String?,
-    val source: String?, val length: Int, val link: String?, val preview: Boolean
+    val source: String?, val length: Int, val link: String?, val preview: Boolean,
+    val suffix: String? = null
 )
 val rose = Color(0xFFFA3156)
 val pages = listOf("主页", "新发现", "资料库", "下载", "搜索")

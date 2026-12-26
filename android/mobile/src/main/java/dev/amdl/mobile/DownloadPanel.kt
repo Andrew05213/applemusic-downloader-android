@@ -43,7 +43,7 @@ fun DownloadPanel(model: Downloads, audio: Playback, lib: Library, play: (List<S
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) { Title(song) }
                     Action(Icons.Rounded.SaveAlt, "导出文件") {
                         model.exportId = song.id
-                        export.launch(song.title.replace('/', '_'))
+                        export.launch(song.title.replace('/', '_') + (song.suffix?.let { ".$it" } ?: ""))
                     }
                     Action(Icons.Rounded.DeleteOutline, "删除文件") { confirm = true }
                 }

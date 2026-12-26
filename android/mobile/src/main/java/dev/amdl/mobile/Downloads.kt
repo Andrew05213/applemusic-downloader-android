@@ -106,8 +106,14 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
             val title = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
                 ?: fallback ?: prefs.getString(destination.name, null) ?: "下载的音乐"
             val artist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "未知艺人"
+            val suffix = when (val mime = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)) {
+                "audio/mp4", "audio/x-m4a" -> "m4a"
+                "audio/mpeg" -> "mp3"
+                "audio/wav", "audio/x-wav" -> "wav"
+                else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            }
             return Song("download:" + destination.name, title.take(150), artist.take(150), null,
-                Uri.fromFile(destination).toString(), (ms / 1000).toInt(), null, false)
+                Uri.fromFile(destination).toString(), (ms / 1000).toInt(), null, false, suffix)
         } catch (_: Exception) {
             throw TransferError("无法识别有效的音频文件，未保存")
         } finally {

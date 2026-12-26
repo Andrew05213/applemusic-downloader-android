@@ -18,6 +18,15 @@ adb shell cmd package wait-for-handler --timeout 30000
 trap 'adb logcat -d -b events -s am_anr am_crash am_activity_launch_time || true' EXIT
 timeout 150 "$ANDROID_HOME/platform-tools/adb" shell am instrument -w dev.amdl.mobile.preview.test/androidx.test.runner.AndroidJUnitRunner | tee screens/tests.txt
 grep -Eq 'OK \([1-9][0-9]* tests?\)' screens/tests.txt
+# On the disposable emulator only, seed one completed track. No fixture data in the APK.
+python3 - <<'PY'
+import wave
+with wave.open("fixture.wav", "wb") as f:
+    f.setparams((1,2,16000,0,"NONE","not compressed"))
+    f.writeframes(bytes(16000 * 2 * 100))
+PY
+adb shell run-as "$pkg" mkdir -p files/music
+adb exec-in run-as "$pkg" dd of=files/music/48c655e1-7e7e-49e9-8b29-19fb4b38dc3f bs=65536 < fixture.wav
 adb shell am start -W -n "$pkg/dev.amdl.mobile.MusicActivity"
 screen() {
   sleep 3
@@ -41,7 +50,7 @@ tap() {
   point=$(python3 - "$1" "$2" <<'PY'
 import sys, re, xml.etree.ElementTree as ET
 for node in ET.parse('screens/'+sys.argv[1]+'.xml').iter('node'):
-    if any(sys.argv[2] in (node.get(k) or '') for k in ('content-desc','text')):
+    if any(sys.argv[2] == node.get(k) for k in ('content-desc','text')):
         a,b,c,d=map(int,re.findall(r'\d+',node.get('bounds')))
         print((a+c)//2,(b+d)//2)
         break
@@ -56,7 +65,17 @@ tap home "切换外观"
 screen dark "热门歌曲"
 tap dark "资料库"
 screen library "导入音乐"
-tap library "下载"
+screen local "下载的音乐"
+tap local "下载的音乐"
+screen player "播放队列"
+tap player "收藏"
+tap player "歌词"
+screen lyrics "选择 LRC 歌词"
+adb shell input keyevent 4
+sleep 2
+adb shell input keyevent 4
+screen restored "展开播放页"
+tap restored "下载"
 screen downloads "音频直链"
 tap downloads "搜索"
 screen search "执行搜索"
