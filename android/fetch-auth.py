@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
-REV = "e65ee30b3bc86aa0498b93b2b53dee14e309c8cf"
+REV = "14a3f7b9845e78e3ff46f73f05c2630be0333f60"
 BASE = f"https://raw.githubusercontent.com/Andrew05213/wrapper/{REV}/"
 OUT = Path(__file__).resolve().parent / "mobile" / "build" / "wrapper-auth"
 FILES = {

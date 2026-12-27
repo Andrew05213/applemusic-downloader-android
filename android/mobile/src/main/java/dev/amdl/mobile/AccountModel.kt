@@ -31,10 +31,15 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         !BuildConfig.MUSIC_KIT_ENABLED -> "此版本未包含 MusicKit 认证组件"
         else -> "MusicKit 认证组件未能启动"
     }
-    private var client: CloudLibrary? = null
+    private var client by mutableStateOf<CloudLibrary?>(null)
+    val signedIn get() = client != null
     private var operation = 0L
     private var loading: Job? = null
-    private var verifying: Deferred<String>? = null
+    private var regionJob: Job? = null
+    var loadingRegion by mutableStateOf(false)
+        private set
+    var regionFailed by mutableStateOf(false)
+        private set
     private var signingOut = false
     var canClear by mutableStateOf(false)
         private set
@@ -70,7 +75,6 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         if (operation == 0L || signingOut) return
         cancelled = true
         prompt = null
-        verifying?.cancel()
         WrapperNative.cancel(operation)
     }
 
@@ -81,6 +85,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
 
     fun leave() {
         cancel()
+        cancelRegion()
         if (fetching) {
             forget()
             checked = false
@@ -98,7 +103,36 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         }
     }
 
+    private fun cancelRegion() {
+        regionJob?.cancel()
+        regionJob = null
+        loadingRegion = false
+        regionFailed = false
+    }
+
+    // Wrapper verified storefront before committing this session. Its result omits
+    // the country code, so fetch the display value only on explicit request.
+    fun showRegion() {
+        val session = client ?: return
+        if (loadingRegion || region != null) return
+        loadingRegion = true
+        regionFailed = false
+        regionJob = viewModelScope.launch {
+            try {
+                val code = session.storefront()
+                ensureActive()
+                region = code
+            } catch (_: CloudLibrary.Failure) {
+                ensureActive()
+                regionFailed = true
+            } finally {
+                if (isActive) loadingRegion = false
+            }
+        }
+    }
+
     private fun forget() {
+        cancelRegion()
         loading?.cancel()
         fetching = false
         client = null
@@ -161,13 +195,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
                 when (result.status) {
                     0 -> error = if (!canRestore) null else "授权服务暂不可用，请检查 MusicKit 和令牌服务"
                     1 -> {
-                        val authorized = checkNotNull(result.client)
-                        val storefront = supervisorScope {
-                            async { authorized.storefront() }.also { verifying = it }.await()
-                        }
-                        if (cancelled) return@launch
-                        client = authorized
-                        region = storefront
+                        client = checkNotNull(result.client)
                         membership = result.membership
                         browse(CloudShelf.Playlists)
                     }
@@ -181,13 +209,10 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: CloudLibrary.Failure) {
-                if (!cancelled) error = e.message
             } catch (_: Exception) {
                 error = "无法访问本机账号服务"
             } finally {
                 if (!isActive) WrapperNative.cancel(owner)
-                verifying = null
                 signingOut = false
                 operation = 0
                 prompt = null

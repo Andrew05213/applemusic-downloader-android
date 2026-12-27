@@ -26,9 +26,9 @@ Actions 的 AMDL-M3 附件包含应用、仪器测试包和 SHA256SUMS。普通�
 
 ## M3 账号组件
 
-- `fetch-auth.py` 从 [Wrapper PR #8 固定提交](https://github.com/Andrew05213/wrapper/tree/e65ee30b3bc86aa0498b93b2b53dee14e309c8cf/android-account) 获取账号组件、认证交互源码和许可证，逐个验证 SHA-256。Gradle clean 后应重新运行。应用只链接一份交互运行时，不启动本地服务。
+- `fetch-auth.py` 从 [Wrapper work 固定提交](https://github.com/Andrew05213/wrapper/tree/14a3f7b9845e78e3ff46f73f05c2630be0333f60/android-account) 获取账号组件、认证交互源码和许可证，逐个验证 SHA-256。Gradle clean 后应重新运行。应用只链接一份交互运行时，不启动本地服务。
 - 账号授权记录由 Android Keystore 保护，恢复已有会话不弹出认证界面；退出登录只清除本应用的本机会话，不影响其他应用。授权失败或网络异常不主动删除已保存的授权。
-- 授权后先核对账号地区，再按需读取歌单、歌曲和歌单曲目。只有账号组件明确提供订阅权益时才显示有效或无效；地区、资料库可读性和网络失败均不作为订阅依据。
+- 登录和恢复时由 Wrapper 验证账号，成功后直接加载云端歌单。点「查看账号地区」才单独查询地区代码，结果仅在本次会话内复用。地区查询失败不影响资料库使用。只有账号组件明确提供订阅权益时才显示有效或无效。
 - 模拟器分别运行普通包的 Provider 测试（真实 JNI 与 Keystore，合成授权及地区响应）和 `-Pm3Fixture=true` 独立包的多步提示测试。仅在一次性测试设备上运行有存储写入的 Provider 测试；它需要独立的 instrumentation 开关。两者都不验证真实 Apple 登录、订阅或设备兼容性。
 
 ### 可选的官方授权构建

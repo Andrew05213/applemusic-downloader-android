@@ -40,7 +40,7 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
                     if (model.busy || model.fetching) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     if (model.busy) item { Text("正在验证账号…") }
                     model.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
-                    if (region == null) {
+                    if (!model.signedIn) {
                         if (!model.busy) item {
                             val missing = model.missingAuthorization
                             if (missing != null) {
@@ -61,13 +61,23 @@ internal fun AccountPage(model: AccountModel, close: () -> Unit) {
                         return@LazyColumn
                     }
                     item {
-                        Text("账号地区 · " + region.uppercase(), style = MaterialTheme.typography.titleMedium)
+                        Text(region?.let { "账号地区 · " + it.uppercase() } ?: "已登录 Apple Music",
+                            style = MaterialTheme.typography.titleMedium)
                         Text(when (model.membership) {
                             Membership.Active -> "订阅有效"
                             Membership.Inactive -> "订阅未生效"
                             Membership.Unknown -> "订阅状态未确认"
                         }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(model::restore) { Text("重新验证账号") }
+                        Row {
+                            if (region == null) TextButton(model::showRegion, enabled = !model.loadingRegion) {
+                                Text(when {
+                                    model.loadingRegion -> "正在查询地区…"
+                                    model.regionFailed -> "地区查询失败，重试"
+                                    else -> "查看账号地区"
+                                })
+                            }
+                            TextButton(model::restore) { Text("重新验证账号") }
+                        }
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {

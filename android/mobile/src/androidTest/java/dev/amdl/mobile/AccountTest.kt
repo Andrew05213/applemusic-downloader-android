@@ -5,6 +5,8 @@ import android.app.Application
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -20,6 +22,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class AccountTest {
     private val owner = 71L
+    private val regionRequests = AtomicInteger()
+    @Volatile private var timeoutRegion = false
 
     // Always terminate at the application interceptor, before DNS or a socket.
     private val offline = OkHttpClient.Builder().addInterceptor { chain ->
@@ -28,7 +32,11 @@ class AccountTest {
             request.header("Authorization") != "Bearer fixture-dev" ||
             request.header("Music-User-Token") != "fixture-user") throw IOException("unexpected request")
         val body = when (request.url.encodedPath) {
-            "/v1/me/storefront" -> """{"data":[{"type":"storefronts","id":"cn"}]}"""
+            "/v1/me/storefront" -> {
+                regionRequests.incrementAndGet()
+                if (timeoutRegion) throw SocketTimeoutException()
+                """{"data":[{"type":"storefronts","id":"cn"}]}"""
+            }
             "/v1/me/library/playlists" ->
                 """{"data":[{"type":"library-playlists","id":"p.F","attributes":{"name":"离线测试"}}]}"""
             "/v1/me/library/songs", "/v1/me/library/playlists/p.F/tracks" ->
@@ -126,7 +134,22 @@ class AccountTest {
             answer(ACCOUNT, PASSWORD)
             until { model.prompt?.kind == 5 }
             answer("123456")
-            until { !model.busy && model.region == "cn" && model.playlists.size == 1 }
+            until { !model.busy && model.signedIn && model.playlists.size == 1 }
+            assertEquals(0, regionRequests.get())
+            timeoutRegion = true
+            main { model.showRegion() }
+            until { !model.loadingRegion && model.regionFailed }
+            main {
+                assertTrue(model.signedIn)
+                assertNull(model.error)
+                assertNull(model.region)
+                assertEquals(1, model.playlists.size)
+            }
+            timeoutRegion = false
+            main { model.showRegion(); model.showRegion() }
+            until { !model.loadingRegion && model.region == "cn" }
+            main { model.showRegion() }
+            assertEquals(2, regionRequests.get())
             main {
                 assertEquals(Membership.Unknown, model.membership)
                 model.browse(CloudShelf.Tracks, model.playlists.single())
@@ -135,9 +158,17 @@ class AccountTest {
             main { model.browse(CloudShelf.Songs) }
             until { !model.fetching && model.songs.singleOrNull()?.id == "i.S" }
             main { model.restore() }
-            until { !model.busy && model.canClear && model.region == "cn" && model.playlists.size == 1 }
+            until { !model.busy && model.canClear && model.signedIn && model.playlists.size == 1 }
+            assertEquals(2, regionRequests.get())
+            main {
+                assertNull(model.region)
+                assertFalse(model.regionFailed)
+                model.showRegion()
+            }
+            until { model.region == "cn" }
+            assertEquals(3, regionRequests.get())
             main { model.logout() }
-            until { !model.busy && !model.canClear && model.region == null &&
+            until { !model.busy && !model.canClear && !model.signedIn && model.region == null &&
                 model.songs.isEmpty() && model.playlists.isEmpty() }
         } finally {
             main { model.leave() }
