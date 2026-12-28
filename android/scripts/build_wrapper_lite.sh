@@ -73,15 +73,30 @@ build_lite() {
 build_lite arm64-v8a
 build_lite x86_64
 
+READELF="$TOOLCHAIN/bin/llvm-readelf"
+for abi in arm64-v8a x86_64; do
+    needed="$($READELF -d "$JNI/$abi/libamdl_lite.so")"
+    for name in libamdl_bridge.so libandroidappmusic.so libstoreservicescore.so \
+                libmediaplatform.so libCoreFoundation.so libcurl.so libc++_shared.so; do
+        if ! grep -Fq "[$name]" <<<"$needed"; then
+            echo "libamdl_lite.so ($abi) is missing DT_NEEDED $name" >&2
+            exit 1
+        fi
+    done
+done
+
 if [[ -n "${WRAPPER_APPLE_LIBS_DIR:-}" ]]; then
     for abi in arm64-v8a x86_64; do
         source_libs="$WRAPPER_APPLE_LIBS_DIR/$abi"
+        if [[ ! -d "$source_libs" && "$abi" == arm64-v8a && -f "$WRAPPER_APPLE_LIBS_DIR/libCoreFP.so" ]]; then
+            source_libs="$WRAPPER_APPLE_LIBS_DIR"
+        fi
         [[ -d "$source_libs" ]] || continue
         for library in "$source_libs"/*.so; do
             [[ -f "$library" ]] || continue
             name="$(basename "$library")"
             case "$name" in
-                libc++_shared.so|libamdl_lite.so|libamdl_bridge.so) continue ;;
+                libamdl_lite.so|libamdl_bridge.so) continue ;;
             esac
             cp "$library" "$JNI/$abi/$name"
         done

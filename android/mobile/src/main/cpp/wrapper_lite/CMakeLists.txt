@@ -101,7 +101,7 @@ target_link_libraries(amdl_lite PRIVATE ${AMDL_APPLE_STUB_TARGETS})
 set_target_properties(amdl_lite PROPERTIES SKIP_BUILD_RPATH TRUE BUILD_RPATH "")
 target_link_options(amdl_lite PRIVATE
     -Wl,--no-as-needed
-    -Wl,--unresolved-symbols=ignore-in-object-files
+    -Wl,--unresolved-symbols=ignore-all
     -Wl,--allow-shlib-undefined
     -Wl,-z,max-page-size=16384
 )

@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <arpa/inet.h>
+#include <netinet/in.h>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
