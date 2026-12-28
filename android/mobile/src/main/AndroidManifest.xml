@@ -6,6 +6,8 @@
     <application android:label="AMDL 音乐" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name="dev.amdl.wrapper.ActivityAuthorizer$ResultActivity" android:exported="false" />
+        <service android:name="dev.amdl.wrapper.lite.WrapperLiteService"
+            android:process=":engine" android:exported="false" />
         <activity android:name=".MusicActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

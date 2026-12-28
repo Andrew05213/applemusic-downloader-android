@@ -38,3 +38,5 @@ wsrc2
 cjson
 dobby
 wrapper-src
+android/bridge/upstream/
+android/mobile/build/

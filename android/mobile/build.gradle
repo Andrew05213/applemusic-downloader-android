@@ -53,6 +53,7 @@ android {
             java.srcDir new File(accountDir, 'src/main/java')
             java.srcDir(withSdk ? 'src/withMusicKit/java' : 'src/noMusicKit/java')
             if (withSdk) java.srcDir new File(accountDir, 'src/musickit/java')
+            jniLibs.srcDir file('build/wrapper-lite/jniLibs')
         }
     }
     buildTypes {

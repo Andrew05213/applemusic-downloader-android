@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import dev.amdl.wrapper.lite.WrapperLiteRuntime
 
 private val regions = mapOf("cn" to "中国大陆", "us" to "美国", "jp" to "日本", "hk" to "香港", "tw" to "台湾", "gb" to "英国")
 
@@ -37,6 +38,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val offline = downloads.completed + lib.local
     val history = lib.history
     val charts = dir.charts.songs
+    val wrapperReady = WrapperLiteRuntime.ready
     val submit = { focus.clearFocus(); dir.search() }
     fun open(song: Song) { song.link?.let { runCatching { browser.openUri(it) } } }
     fun play(list: List<Song>, i: Int) {
@@ -140,6 +142,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Title(song) }
                     if (song.preview && song.link != null)
                         Action(Icons.Rounded.OpenInNew, "在 Apple Music 打开", 20, dim) { open(song) }
+                    if (wrapperReady && song.appleTrackId() != null && !downloads.busy)
+                        Action(Icons.Rounded.Download, "下载整曲", 22, rose) { downloads.startWrapper(song) }
                     if (removable && song.id.startsWith("local:")) {
                         var confirm by remember(song.id) { mutableStateOf(false) }
                         Action(Icons.Rounded.RemoveCircleOutline, "移出资料库", 20, dim) { confirm = true }
