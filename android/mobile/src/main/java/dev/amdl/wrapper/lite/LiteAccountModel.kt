@@ -288,9 +288,8 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     private fun dnsServers(): String {
         val app = getApplication<Application>()
         val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val active = manager?.activeNetwork
-        val properties = if (active != null) manager.getLinkProperties(active) else null
-        val valid = (properties?.dnsServers ?: emptySet())
+        val properties = manager?.let { value -> value.activeNetwork?.let(value::getLinkProperties) }
+        val valid = (properties?.dnsServers ?: emptyList<InetAddress>())
             .mapNotNull { it.hostAddress }
             .map { it.substringBefore('%') }
             .filter { address ->
@@ -390,7 +389,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
         shelf = CloudShelf.Playlists
     }
 
-    override fun browse(target: CloudShelf, selected: CloudPlaylist? = null) {
+    override fun browse(target: CloudShelf, selected: CloudPlaylist?) {
         val session = client ?: return
         if (target == CloudShelf.Tracks && selected == null) return
         loading?.cancel()

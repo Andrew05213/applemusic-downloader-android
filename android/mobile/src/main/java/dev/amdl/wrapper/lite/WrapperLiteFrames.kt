@@ -63,7 +63,7 @@ internal object WrapperLiteFrames {
                 Prompt(attempt, request, kind, title, message, deadline, buttons, fields)
             }
         }
-    } catch (_: RuntimeException) {
+    } catch (_: Exception) {
         null
     } finally {
         frame.fill(0)

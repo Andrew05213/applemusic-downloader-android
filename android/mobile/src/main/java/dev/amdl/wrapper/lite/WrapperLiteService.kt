@@ -194,6 +194,7 @@ class WrapperLiteService : Service() {
             val ok = target != null && target.parentFile == root && target.name == "wrapper-lite" &&
                 (!target.exists() || target.deleteRecursively())
             send(WrapperLiteIpc.RSP_WIPE_DONE, reqId, arg1 = if (ok) 1 else 0)
+            if (!ok) return@execute
             // This thread is independent of Service/Handler lifecycle. Unbinding the
             // service must not cancel the process exit that clears native memory.
             Thread({

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.amdl.mobile.Prompt
+import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -416,8 +417,9 @@ internal object WrapperLiteRuntime {
 
     suspend fun wipe(baseDir: String): Boolean {
         if (!connect()) {
+            val cleaned = wipeLocalEngineData(baseDir)
             disconnect()
-            return false
+            return cleaned
         }
         val pending = Pending<Boolean>(requestIds.getAndIncrement())
         wipePending = pending
@@ -432,6 +434,14 @@ internal object WrapperLiteRuntime {
         }
         disconnect()
         return ok
+    }
+
+    private fun wipeLocalEngineData(baseDir: String): Boolean {
+        val application = app ?: return false
+        val root = runCatching { application.noBackupFilesDir.canonicalFile }.getOrNull() ?: return false
+        val target = runCatching { File(baseDir).canonicalFile }.getOrNull() ?: return false
+        if (target.parentFile != root || target.name != "wrapper-lite") return false
+        return !target.exists() || target.deleteRecursively()
     }
 
     suspend fun download(adamId: String, outPath: String): String? {

@@ -221,7 +221,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         }
     }
 
-    override fun browse(target: CloudShelf, selected: CloudPlaylist? = null) {
+    override fun browse(target: CloudShelf, selected: CloudPlaylist?) {
         val session = client ?: return
         if (target == CloudShelf.Tracks && selected == null) return
         loading?.cancel()
