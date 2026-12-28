@@ -18,7 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "lite.h"
+#include "internal.h"
 #include "logger.h"
 #include "network_config.h"
 
