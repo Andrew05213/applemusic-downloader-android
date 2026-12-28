@@ -212,7 +212,7 @@ internal object WrapperLiteRuntime {
     }
 
     fun initialize(application: Application) {
-        app = application.applicationContext
+        app = application
     }
 
     private suspend fun connect(): Boolean {
