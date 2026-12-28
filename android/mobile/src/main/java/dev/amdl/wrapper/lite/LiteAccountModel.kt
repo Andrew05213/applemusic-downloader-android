@@ -164,7 +164,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
         viewModelScope.launch {
             try {
                 if (!WrapperLiteRuntime.probe()) {
-                    canClear = false
+                    canClear = cachedSessionPresent()
                     return@launch
                 }
                 if (!cachedSessionPresent()) {
@@ -225,14 +225,14 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
         if (status == null) {
             runCatching { WrapperLiteRuntime.stopEngine() }
             forget()
-            canClear = false
+            canClear = cachedSessionPresent()
             return
         }
         val tokens = withContext(Dispatchers.IO) { readWrapperTokens(engineDir) }
         if (tokens == null) {
             runCatching { WrapperLiteRuntime.stopEngine() }
             error = "本机会话文件已损坏，请重新登录"
-            canClear = false
+            canClear = cachedSessionPresent()
             return
         }
         WrapperLiteRuntime.markAuthenticated(true)
