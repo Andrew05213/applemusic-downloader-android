@@ -311,7 +311,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     private fun randomCapability(): String {
         val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     private fun cachedSessionPresent(): Boolean =

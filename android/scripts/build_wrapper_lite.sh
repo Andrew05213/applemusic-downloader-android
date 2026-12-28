@@ -63,6 +63,7 @@ build_lite() {
     "$CMAKE" -S "$ROOT/mobile/src/main/cpp/wrapper_lite" -B "$build" \
         -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared \
+        -DANDROID_ALLOW_UNDEFINED_SYMBOLS=TRUE \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DWRAPPER_SRC="$SOURCE" -DWRAPPER_PATCHES="$ROOT/patches/wrapper-lite" \
         -DAMDL_GO_BRIDGE="$JNI/$abi/libamdl_bridge.so"

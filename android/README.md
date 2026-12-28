@@ -21,6 +21,7 @@
 - 原生库由 `scripts/build_wrapper_lite.sh` 从固定 Wrapper 提交（`14a3f7b`，ARM64 适配文件来自 `a557c75`）与 NDK 27.2.12479018 构建；Go 桥接从固定 Native 提交（`0bd54fbb`）的 `utils/runv2` 构建。脚本会逐个核对下载源码的 SHA-256。
 - 本机引擎只监听 `127.0.0.1` 的临时端口，所有服务端路由（包括 `/status`）都要求进程内随机生成的 `X-AMDL-Capability` 请求头；该能力值不落盘、不写日志，也不传给 Go 桥接以外的组件。
 - `libamdl_lite.so` 需要运行时可解析的 Apple 专有动态库（如 `libCoreFP.so`、`libCoreADI.so`、`libstoreservicescore.so` 等）。**这些库不随本仓库或 CI APK 分发**。仓库只提供构建管线、补丁和 ABI/协议适配；使用者必须从自己合法拥有的设备或安装包中取得，并自行承担授权与合规责任。
+- 本地个人构建可把合法取得的 arm64 Apple 库目录通过 `WRAPPER_APPLE_LIBS_DIR=/path/to/amlibs-apple bash scripts/build_wrapper_lite.sh` 传给脚本（支持扁平目录或 `arm64-v8a/` 子目录）；脚本会把它们与引擎一起放进本地 APK，且该目录中的 `libc++_shared.so` 会覆盖 NDK 版本。优先使用与 Apple 库同代的 NDK r23b 运行库，NDK 27 编译产物在真机上的 C++ ABI 仍需实测确认。
 - 默认 CI 构建只验证 `libamdl_lite.so`、`libamdl_bridge.so` 能编译、打包并通过静态/单元测试。没有上述 Apple 库时，`:engine` 进程无法加载引擎，界面会明确显示不可用，公开目录、试听和本地音乐仍可使用。
 - ARM64 真机上的真实 Apple 账号登录、双重验证、FairPlay `decryptContext` 块解密、整曲下载与播放尚未由 CI 验收；CI 不使用真实账号或商业媒体。部分账号要求「账户恢复」或未支持的协议对话框时，Wrapper 会按不支持处理并结束本次登录。
 
