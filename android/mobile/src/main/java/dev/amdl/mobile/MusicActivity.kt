@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
+import dev.amdl.wrapper.lite.LiteAccountModel
+import dev.amdl.wrapper.lite.WrapperLiteRuntime
 
 data class Song(
     val id: String, val title: String, val artist: String, val artwork: String?,
@@ -41,10 +43,11 @@ class MusicActivity : ComponentActivity() {
     val library by viewModels<Library>()
     val directory by viewModels<Directory>()
     val downloads by viewModels<Downloads>()
-    private val account by viewModels<AccountModel>()
+    private val account by viewModels<LiteAccountModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WrapperLiteRuntime.initialize(application)
         WrapperNative.attach(this)
         enableEdgeToEdge()
         playback.onPlayed = library::played
@@ -84,7 +87,7 @@ class MusicActivity : ComponentActivity() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Playback, account: AccountModel,
+private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Playback, account: AccountController,
                   dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     var accountOpen by rememberSaveable { mutableStateOf(false) }

@@ -100,7 +100,7 @@ screen dark "热门歌曲"
 tap dark "资料库"
 screen library "导入音乐"
 tap library "Apple Music 账号"
-screen account "此版本未配置 MusicKit 认证组件和令牌服务"
+screen account "本机 Wrapper Lite 引擎未加载"
 if grep -qE '前往 Apple Music 授权|恢复已有会话|退出登录' screens/account.xml; then
   echo 'Unexpected authorization action in unconfigured preview'
   exit 1

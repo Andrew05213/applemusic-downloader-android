@@ -1,50 +1,53 @@
 # Android 客户端
 
-`mobile` 是可独立安装的 Android 8.0+ 调试客户端（包名 `dev.amdl.mobile.preview`）。使用系统文件选择器，不需要 Root、Termux、Windows 或全盘文件权限。它不是 Windows 版的整曲下载引擎。
+`mobile` 是可独立安装的 Android 8.0+ 调试客户端（包名 `dev.amdl.mobile.preview`）。使用系统文件选择器，不需要 Root、Termux、Windows 或全盘文件权限。
+
+当前分支在原有公开目录、试听、本地资料库和直链下载之外，接入了 Wrapper Lite 引擎：通过 Wrapper 自己的 Apple ID + 密码 + 双重验证流程登录，并在引擎可用时把 Apple Music 单曲下载到应用私有目录后播放。
 
 ## 使用
 
 - **主页 / 新发现**：使用 Apple 的公开地区榜单，点击右上角切换地区。最近播放只记录本机实际开始播放的歌曲。
 - **搜索**：输入歌曲或艺人并提交，也可粘贴 `music.apple.com` 单曲、专辑分享链接。链接使用其中的地区和歌曲 ID。公开接口可能没有对应地区的搜索结果、曲目表或试听地址，不会自动切区。歌单链接暂不支持。
-- **试听**：点标有「试听」的歌曲播放官方片段；「仅目录」可跳转到 Apple Music。片段不自动连播、不保存为音频文件。没有接入订阅整曲播放。
-- **资料库 → Apple Music 账号**：M3 已集成 Wrapper Android Account Provider。普通预览包没有配置 MusicKit 认证 SDK 和令牌签发服务，不能发起真实登录。配置完成后由 Apple 界面完成认证，本应用不要求输入 Apple 密码或验证码。
+- **试听**：点标有「试听」的歌曲播放官方片段；「仅目录」可跳转到 Apple Music。片段不自动连播、不保存为音频文件。
+- **资料库 → Apple Music 账号**：默认界面走 Wrapper Lite 内置的 Apple ID 登录流程，凭据通过 Wrapper 的 AuthInteraction v1 在受保护弹窗中提交，支持密码、验证码、取消和超时；成功后加载云端歌单与歌曲。账号会话与令牌缓存保存在应用私有 `noBackupFilesDir/wrapper-lite`，不进入日志、Intent 或备份。
+- **整曲下载**：当 Wrapper Lite 引擎可用且账号已登录时，Apple Music 列表中的歌曲会显示整曲下载按钮；也可在「下载」页查看进度和错误。下载由 Go 桥接复用 Wrapper Lite 的 `/m3u8` 与 `/native/decrypt`，完成后保存到应用私有目录，并加入现有本地音乐列表。整曲在下载完成后播放，不做边下边播流式播放。
 - **资料库**：通过「导入音乐」选取自己的音频文件，允许应用继续读取。移动原文件或撤回授权后需重新导入。移出资料库不删除原文件。最多导入 100 首，收藏 300 首，最近播放保留 50 首。
-- **播放**：底栏打开播放页，可拖动、切歌、打开队列和收藏。播放时长来自媒体。应用退到后台会暂停。选择本地曲目后可以在歌词页关联 UTF-8 LRC（最大 256 KiB、2,000 行），普通歌词按行同步，增强时间戳按字词同步。
-- **下载**：手动输入自己有权保存的 HTTPS 音频直链，一次一个，单文件最大 512 MiB。不接受 Apple Music 试听、网页及跳转链接。失败后可重新发起，进程退出后不会自动重试。仅完成的文件保存在应用私有目录；如需长期保留，请先导出，卸载应用会删除应用内文件和记录。
+- **播放**：底栏打开播放页，可拖动、切歌、打开队列和收藏。播放时长来自媒体。应用退到后台会暂停。选择本地曲目后可以在歌词页关联 UTF-8 LRC（最大 256 KiB、2,000 行），普通歌词按行同步，增强时间戳按字词同步。下载的整曲与本地音频共用同一播放器。
+- **直链下载**：仍支持手动输入自己有权保存的 HTTPS 音频直链，一次一个，单文件最大 512 MiB。不接受 Apple Music 试听、网页及跳转链接。
+
+## Wrapper Lite 引擎边界
+
+- `WrapperLiteService` 运行在独立的 `:engine` 进程，避免 Apple 原生库崩溃拖垮 Compose UI 进程。UI 进程只通过 `Messenger` IPC 调用登录、启动、下载与取消，不直接加载 `libamdl_lite.so`。
+- 原生库由 `scripts/build_wrapper_lite.sh` 从固定 Wrapper 提交（`14a3f7b`，ARM64 适配文件来自 `a557c75`）与 NDK 27.2.12479018 构建；Go 桥接从固定 Native 提交（`0bd54fbb`）的 `utils/runv2` 构建。脚本会逐个核对下载源码的 SHA-256。
+- 本机引擎只监听 `127.0.0.1` 的临时端口，所有服务端路由（包括 `/status`）都要求进程内随机生成的 `X-AMDL-Capability` 请求头；该能力值不落盘、不写日志，也不传给 Go 桥接以外的组件。
+- `libamdl_lite.so` 需要运行时可解析的 Apple 专有动态库（如 `libCoreFP.so`、`libCoreADI.so`、`libstoreservicescore.so` 等）。**这些库不随本仓库或 CI APK 分发**。仓库只提供构建管线、补丁和 ABI/协议适配；使用者必须从自己合法拥有的设备或安装包中取得，并自行承担授权与合规责任。
+- 本地个人构建可把合法取得的 arm64 Apple 库目录通过 `WRAPPER_APPLE_LIBS_DIR=/path/to/amlibs-apple bash scripts/build_wrapper_lite.sh` 传给脚本（支持扁平目录或 `arm64-v8a/` 子目录）；脚本会把它们与引擎一起放进本地 APK，且该目录中的 `libc++_shared.so` 会覆盖 NDK 版本。优先使用与 Apple 库同代的 NDK r23b 运行库，NDK 27 编译产物在真机上的 C++ ABI 仍需实测确认。
+- 默认 CI 构建只验证 `libamdl_lite.so`、`libamdl_bridge.so` 能编译、打包并通过静态/单元测试。没有上述 Apple 库时，`:engine` 进程无法加载引擎，界面会明确显示不可用，公开目录、试听和本地音乐仍可使用。
+- ARM64 真机上的真实 Apple 账号登录、双重验证、FairPlay `decryptContext` 块解密、整曲下载与播放尚未由 CI 验收；CI 不使用真实账号或商业媒体。部分账号要求「账户恢复」或未支持的协议对话框时，Wrapper 会按不支持处理并结束本次登录。
 
 ## 构建与测试
 
-使用 JDK 17、Gradle 8.9、Android SDK 35、NDK 27.2.12479018 和 CMake 3.22.1，在 android 目录运行：
+需要 JDK 17、Gradle 8.9、Android SDK 35、NDK 27.2.12479018、CMake 3.25+（引擎独立构建）、Go 1.25.0 和 Python 3。在 `android` 目录执行：
 
 ```sh
 python3 fetch-auth.py
+bash scripts/build_wrapper_lite.sh
+(cd bridge && go test ./...)
 gradle :mobile:testDebugUnitTest :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 gradle :mobile:connectedDebugAndroidTest
 ```
 
-Actions 的 AMDL-M3 附件包含应用、仪器测试包和 SHA256SUMS。普通试用只安装 AMDL-M3.apk，不要安装 AMDL-tests.apk。不同 CI 环境可能使用不同的调试签名，覆盖安装前先导出应用内音频。验证用的模拟器脚本仅用于可重置的测试设备，会调整字号、分辨率和方向。
+`build_wrapper_lite.sh` 会把 `libamdl_lite.so`、`libamdl_bridge.so` 和 `libc++_shared.so` 输出到 `mobile/build/wrapper-lite/jniLibs/{arm64-v8a,x86_64}/`；CMake 首次运行会从公开仓库拉取固定版本的 cJSON 与 Dobby，并从 GitHub 下载固定提交的 Wrapper Lite / Native Go 源码。目标是 Linux 或 macOS 构建机；Windows 开发可使用 WSL/Git Bash 或交由 GitHub Actions 构建。
 
-## M3 账号组件
+Actions 的 `AMDL-M3` 附件仍沿用现有命名，包含应用、仪器测试包和 SHA256SUMS。普通安装请使用 `AMDL-M3.apk`。注意 CI 产物不含 Apple 专有库，整曲 Wrapper 功能需要自行准备合法运行时；没有该运行时属于预期降级状态。
 
-- `fetch-auth.py` 从 [Wrapper work 固定提交](https://github.com/Andrew05213/wrapper/tree/14a3f7b9845e78e3ff46f73f05c2630be0333f60/android-account) 获取账号组件、认证交互源码和许可证，逐个验证 SHA-256。Gradle clean 后应重新运行。应用只链接一份交互运行时，不启动本地服务。
-- 账号授权记录由 Android Keystore 保护，恢复已有会话不弹出认证界面；退出登录只清除本应用的本机会话，不影响其他应用。授权失败或网络异常不主动删除已保存的授权。
-- 登录和恢复时由 Wrapper 验证账号，成功后直接加载云端歌单。点「查看账号地区」才单独查询地区代码，结果仅在本次会话内复用。地区查询失败不影响资料库使用。只有账号组件明确提供订阅权益时才显示有效或无效。
-- 模拟器分别运行普通包的 Provider 测试（真实 JNI 与 Keystore，合成授权及地区响应）和 `-Pm3Fixture=true` 独立包的多步提示测试。仅在一次性测试设备上运行有存储写入的 Provider 测试；它需要独立的 instrumentation 开关。两者都不验证真实 Apple 登录、订阅或设备兼容性。
+## 保留的 M3 账号组件（可选/回归）
 
-### 可选的官方授权构建
+仓库仍保留上一阶段的 MusicKit AccountProvider 源码、`fetch-auth.py` 和 `AccountTest`，用于兼容已有授权构建与离线契约回归；当前 `MusicActivity` 已改用 `LiteAccountModel`。其约束如下：
 
-从 [Apple MusicKit](https://developer.apple.com/musickit/) 获取已获授权的 Android 认证 AAR。确认 SDK 版本、支持的授权界面和传递依赖。通过本地 Gradle 参数提供 AAR 路径和自有令牌服务的公开 HTTPS 端点，不要把 SDK、私钥或实际令牌提交到仓库。
-
-```sh
-python3 fetch-auth.py
-gradle :mobile:assembleDebug \
-  -PmusicKitAuthAar=/absolute/path/to/authentication.aar \
-  -PmusicKitTokenUrl=https://issuer.example.org/music/developer
-```
-
-端点不允许包含账号、密码、查询参数或片段。客户端不向它发送用户授权信息，使用 GET，不跟随重定向。服务端应使用自己的 Media ID 与密钥签发开发者令牌，返回 HTTP 200、`Cache-Control: no-store` 和单字段 JSON `{"token":"<developer-token>"}`，正文最多 32 KiB，令牌最多 16 KiB。不要把服务端密钥放入应用。仅配置令牌服务可恢复已有会话，不能发起新授权。订阅权益未配置时显示「订阅状态未确认」。
-
-CI 不包含官方 AAR；必须使用实际获授权版本单独编译适配器、验证依赖及真实账号流程。
+- `fetch-auth.py` 从 [Wrapper work 固定提交](https://github.com/Andrew05213/wrapper/tree/14a3f7b9845e78e3ff46f73f05c2630be0333f60) 获取账号组件、认证交互源码和许可证并校验 SHA-256。
+- 可选 MusicKit 构建仍需从 Apple 取得已授权认证 AAR 和可信令牌服务，通过 `-PmusicKitAuthAar=...`、`-PmusicKitTokenUrl=...` 传入；这些不属于 Wrapper Lite 登录路径，也不进入普通 CI APK。
+- 该路径只读取云端资料库并显示订阅状态确认结果，不提供整曲解密；旧限制与测试说明继续以 `AccountModel`、`WrapperNative` 与 `AccountTest` 源码为准。
 
 ## M0 环境探针
 

@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.*
+import dev.amdl.wrapper.lite.WrapperLiteRuntime
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -25,6 +26,12 @@ internal fun audioLink(text: String): HttpUrl? {
 }
 
 internal class TransferError(message: String) : IOException(message)
+internal fun Song.appleTrackId(): String? {
+    if (!id.startsWith("apple:")) return null
+    val value = id.substringAfterLast(':')
+    return value.takeIf { it.length in 1..20 && it[0] in '1'..'9' && it.all { c -> c in '0'..'9' } }
+}
+
 internal fun saveAudio(response: Response, temp: File, progress: (Long, Long) -> Unit) {
     if (response.code != 200) throw TransferError(if (response.isRedirect)
         "链接需要重定向，请提供最终的 HTTPS 音频地址" else "服务器返回 HTTP ${response.code}")
@@ -74,9 +81,12 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
         private set
     var total by mutableLongStateOf(-1L)
         private set
+    var wrapperBusy by mutableStateOf(false)
+        private set
     var message by mutableStateOf("")
         private set
     var address by mutableStateOf("")
+    var wrapperId by mutableStateOf("")
     var exportId by mutableStateOf<String?>(null)
     private var call: Call? = null
     private var cancelled = false
@@ -96,7 +106,9 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
 
     private fun uuid(name: String) = runCatching { UUID.fromString(name).toString() == name }.getOrDefault(false)
 
-    private fun inspect(file: File, destination: File, fallback: String? = null): Song {
+    private fun inspect(file: File, destination: File, fallbackTitle: String? = null,
+                        fallbackArtist: String? = null, fallbackArtwork: String? = null,
+                        fallbackLink: String? = null): Song {
         val reader = MediaMetadataRetriever()
         try {
             reader.setDataSource(file.path)
@@ -104,16 +116,21 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
             require(ms > 0 && reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
                 && reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes")
             val title = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
-                ?: fallback ?: prefs.getString(destination.name, null) ?: "下载的音乐"
-            val artist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "未知艺人"
+                ?: fallbackTitle ?: prefs.getString(destination.name, null) ?: "下载的音乐"
+            val artist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+                ?: fallbackArtist ?: prefs.getString(destination.name + ":artist", null) ?: "未知艺人"
+            val artwork = fallbackArtwork ?: prefs.getString(destination.name + ":artwork", null)
+                ?.takeIf { it.startsWith("https://") }
+            val link = fallbackLink ?: prefs.getString(destination.name + ":link", null)
+                ?.takeIf { it.startsWith("https://music.apple.com/") }
             val suffix = when (val mime = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)) {
                 "audio/mp4", "audio/x-m4a" -> "m4a"
                 "audio/mpeg" -> "mp3"
                 "audio/wav", "audio/x-wav" -> "wav"
                 else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
             }
-            return Song("download:" + destination.name, title.take(150), artist.take(150), null,
-                Uri.fromFile(destination).toString(), (ms / 1000).toInt(), null, false, suffix)
+            return Song("download:" + destination.name, title.take(150), artist.take(150), artwork,
+                Uri.fromFile(destination).toString(), (ms / 1000).toInt(), link, false, suffix)
         } catch (_: Exception) {
             throw TransferError("无法识别有效的音频文件，未保存")
         } finally {
@@ -129,6 +146,7 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
             return
         }
         busy = true
+        wrapperBusy = false
         cancelled = false
         message = ""
         received = 0L
@@ -155,7 +173,8 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
                 call = null
                 withContext(Dispatchers.IO) {
                     if (!part.renameTo(target)) throw TransferError("文件保存失败，请检查存储空间")
-                    prefs.edit().putString(target.name, song.title).apply()
+                    prefs.edit().putString(target.name, song.title)
+                        .putString(target.name + ":artist", song.artist).apply()
                 }
                 completed = listOf(song) + completed
                 address = ""
@@ -172,8 +191,111 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun startWrapper(song: Song) {
+        if (busy || !ready) return
+        val adamId = song.appleTrackId() ?: return
+        if (!WrapperLiteRuntime.ready) {
+            message = "请先在「资料库 → Apple Music 账号」登录 Wrapper Lite"
+            return
+        }
+        launchWrapper(adamId, song.title, song.artist, song.artwork, song.link)
+    }
+
+    fun startWrapperById() {
+        if (busy || !ready) return
+        val adamId = wrapperId.trim()
+        if (adamId.length !in 1..20 || adamId[0] !in '1'..'9' || adamId.any { it !in '0'..'9' }) {
+            message = "请输入有效的 Apple Music 数字歌曲 ID"
+            return
+        }
+        if (!WrapperLiteRuntime.ready) {
+            message = "请先在「资料库 → Apple Music 账号」登录 Wrapper Lite"
+            return
+        }
+        launchWrapper(adamId, null, null, null, null)
+    }
+
+    private fun wrapperError(code: String): String = when {
+        code == "invalid_argument" -> "歌曲 ID 或下载参数无效"
+        code == "download_busy" -> "已有整曲下载正在进行"
+        code.startsWith("manifest_http_401") || code.startsWith("manifest_http_403") ||
+            code.startsWith("decrypt_http_401") || code.startsWith("decrypt_http_403") -> "Apple Music 登录已失效，请重新登录账号"
+        code.startsWith("manifest_http_404") || code == "manifest_rejected_or_invalid" ->
+            "此歌曲暂不可下载，请检查账号地区与订阅"
+        code.startsWith("decrypt_") -> "整曲解密失败，请确认 Wrapper 引擎和账号状态"
+        code.startsWith("manifest_") -> "无法获取整曲媒体信息，请检查网络或账号状态"
+        else -> "整曲下载失败，请检查网络、账号状态和可用空间"
+    }
+
+    private fun launchWrapper(adamId: String, title: String?, artist: String?, artwork: String?, link: String?) {
+        busy = true
+        wrapperBusy = true
+        cancelled = false
+        message = ""
+        received = 0L
+        total = -1L
+        val target = File(root, UUID.randomUUID().toString())
+        val part = File(root, target.name + ".part")
+        viewModelScope.launch {
+            val progress = launch {
+                while (isActive && !cancelled) {
+                    val size = withContext(Dispatchers.IO) { if (part.isFile) part.length() else 0L }
+                    if (size > received) received = size
+                    delay(250)
+                }
+            }
+            try {
+                val error = WrapperLiteRuntime.download(adamId, part.absolutePath)
+                if (cancelled) {
+                    message = "已取消"
+                    return@launch
+                }
+                if (error != null) {
+                    message = wrapperError(error)
+                    return@launch
+                }
+                val song = withContext(Dispatchers.IO) {
+                    inspect(part, target, title, artist, artwork, link)
+                }
+                if (cancelled) {
+                    message = "已取消"
+                    return@launch
+                }
+                withContext(Dispatchers.IO) {
+                    if (!part.renameTo(target)) throw TransferError("文件保存失败，请检查存储空间")
+                    val editor = prefs.edit().putString(target.name, song.title)
+                        .putString(target.name + ":artist", song.artist)
+                    if (song.artwork != null) editor.putString(target.name + ":artwork", song.artwork)
+                    else editor.remove(target.name + ":artwork")
+                    if (song.link != null) editor.putString(target.name + ":link", song.link)
+                    else editor.remove(target.name + ":link")
+                    editor.apply()
+                }
+                completed = listOf(song) + completed
+                wrapperId = ""
+                message = "整曲已保存到应用资料库"
+            } catch (e: CancellationException) {
+                WrapperLiteRuntime.cancelDownload()
+                throw e
+            } catch (e: Exception) {
+                message = if (cancelled) "已取消" else (e as? TransferError)?.message
+                    ?: "整曲下载失败，请检查网络、账号状态和可用空间"
+            } finally {
+                progress.cancel()
+                withContext(NonCancellable + Dispatchers.IO) {
+                    if (part.exists()) part.delete()
+                }
+                wrapperBusy = false
+                busy = false
+            }
+        }
+    }
+
     fun cancel() {
-        call?.let { cancelled = true; it.cancel() }
+        if (!busy) return
+        cancelled = true
+        call?.cancel()
+        if (wrapperBusy) WrapperLiteRuntime.cancelDownload()
     }
 
     fun remove(song: Song, done: () -> Unit) {
@@ -182,7 +304,10 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val removed = withContext(Dispatchers.IO) {
                 val file = File(root, id)
-                (!file.exists() || file.delete()).also { if (it) prefs.edit().remove(id).apply() }
+                (!file.exists() || file.delete()).also {
+                    if (it) prefs.edit().remove(id).remove(id + ":artist").remove(id + ":artwork")
+                        .remove(id + ":link").apply()
+                }
             }
             if (removed) {
                 completed = completed.filterNot { it.id == song.id }

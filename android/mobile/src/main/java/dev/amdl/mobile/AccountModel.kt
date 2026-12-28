@@ -9,7 +9,7 @@ import kotlinx.coroutines.*
 
 internal enum class CloudShelf { Playlists, Songs, Tracks }
 
-internal class AccountModel(app: Application, private val offline: okhttp3.Call.Factory?) : AndroidViewModel(app) {
+internal class AccountModel(app: Application, private val offline: okhttp3.Call.Factory?) : AndroidViewModel(app), AccountController {
     constructor(app: Application) : this(app, null)
     private companion object {
         val ids = AtomicLong()
@@ -20,10 +20,10 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
 
     // The fixture never runs from the launcher. An instrumentation test must supply its transport.
     private val fixture get() = BuildConfig.M3_FIXTURE && offline != null && WrapperNative.ready
-    val supported get() = fixture || (offline == null && WrapperNative.providerBound)
-    val canLogin get() = fixture || (supported && WrapperNative.canLogin)
-    val canRestore get() = fixture || (supported && WrapperNative.canRestore)
-    val missingAuthorization: String? get() = when {
+    override val supported get() = fixture || (offline == null && WrapperNative.providerBound)
+    override val canLogin get() = fixture || (supported && WrapperNative.canLogin)
+    override val canRestore get() = fixture || (supported && WrapperNative.canRestore)
+    override val missingAuthorization: String? get() = when {
         canLogin -> null
         !supported -> "本机账号组件未能启动"
         !canRestore && !BuildConfig.MUSIC_KIT_ENABLED -> "此版本未配置 MusicKit 认证组件和令牌服务"
@@ -32,58 +32,58 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         else -> "MusicKit 认证组件未能启动"
     }
     private var client by mutableStateOf<CloudLibrary?>(null)
-    val signedIn get() = client != null
+    override val signedIn get() = client != null
     private var operation = 0L
     private var loading: Job? = null
     private var regionJob: Job? = null
-    var loadingRegion by mutableStateOf(false)
+    override var loadingRegion by mutableStateOf(false)
         private set
-    var regionFailed by mutableStateOf(false)
+    override var regionFailed by mutableStateOf(false)
         private set
     private var signingOut = false
-    var canClear by mutableStateOf(false)
+    override var canClear by mutableStateOf(false)
         private set
     private var checked = false
     private var cancelled = false
-    var busy by mutableStateOf(false)
+    override var busy by mutableStateOf(false)
         private set
-    var fetching by mutableStateOf(false)
+    override var fetching by mutableStateOf(false)
         private set
-    var prompt by mutableStateOf<Prompt?>(null)
+    override var prompt by mutableStateOf<Prompt?>(null)
         private set
-    var error by mutableStateOf<String?>(null)
+    override var error by mutableStateOf<String?>(null)
         private set
-    var membership by mutableStateOf(Membership.Unknown)
+    override var membership by mutableStateOf(Membership.Unknown)
         private set
-    var region by mutableStateOf<String?>(null)
+    override var region by mutableStateOf<String?>(null)
         private set
-    var shelf by mutableStateOf(CloudShelf.Playlists)
+    override var shelf by mutableStateOf(CloudShelf.Playlists)
         private set
-    var playlist by mutableStateOf<CloudPlaylist?>(null)
+    override var playlist by mutableStateOf<CloudPlaylist?>(null)
         private set
-    var playlists by mutableStateOf(emptyList<CloudPlaylist>())
+    override var playlists by mutableStateOf(emptyList<CloudPlaylist>())
         private set
-    var songs by mutableStateOf(emptyList<CloudSong>())
+    override var songs by mutableStateOf(emptyList<CloudSong>())
         private set
 
-    fun open() { if (!checked && supported) restore() }
-    fun login() { if (canLogin) perform(LOGIN) }
-    fun restore() = perform(RESTORE)
-    fun logout() = perform(LOGOUT)
+    override fun open() { if (!checked && supported) restore() }
+    override fun login() { if (canLogin) perform(LOGIN) }
+    override fun restore() = perform(RESTORE)
+    override fun logout() = perform(LOGOUT)
 
-    fun cancel() {
+    override fun cancel() {
         if (operation == 0L || signingOut) return
         cancelled = true
         prompt = null
         WrapperNative.cancel(operation)
     }
 
-    fun timeout() {
+    override fun timeout() {
         cancel()
         error = "验证已超时，请重新登录"
     }
 
-    fun leave() {
+    override fun leave() {
         cancel()
         cancelRegion()
         if (fetching) {
@@ -92,7 +92,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         }
     }
 
-    fun respond(button: Long, fields: Map<Long, String>) {
+    override fun respond(button: Long, fields: Map<Long, String>) {
         val request = prompt ?: return
         error = null
         when (WrapperNative.submit(operation, request, button, fields)) {
@@ -112,7 +112,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
 
     // Wrapper verified storefront before committing this session. Its result omits
     // the country code, so fetch the display value only on explicit request.
-    fun showRegion() {
+    override fun showRegion() {
         val session = client ?: return
         if (loadingRegion || region != null) return
         loadingRegion = true
@@ -221,7 +221,7 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         }
     }
 
-    fun browse(target: CloudShelf, selected: CloudPlaylist? = null) {
+    override fun browse(target: CloudShelf, selected: CloudPlaylist?) {
         val session = client ?: return
         if (target == CloudShelf.Tracks && selected == null) return
         loading?.cancel()

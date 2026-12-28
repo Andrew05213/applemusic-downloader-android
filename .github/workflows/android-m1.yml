@@ -1,14 +1,14 @@
 name: Android M3
 on:
   push:
-    branches: [codex/android-m1-ui]
+    branches: [codex/android-m1-ui, codex/android-m4-wrapper-lite]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   preview:
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
@@ -24,10 +24,21 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - name: Assemble mobile and verify pinned account sources
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache-dependency-path: android/bridge/go.sum
+      - name: Build pinned Wrapper Lite engine and Go bridge
         working-directory: android
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+          bash scripts/build_wrapper_lite.sh
+      - name: Test Go Wrapper bridge
+        working-directory: android/bridge
+        run: go test ./...
+      - name: Assemble mobile and verify pinned account sources
+        working-directory: android
+        run: |
           python3 fetch-auth.py
           cmp mobile/build/wrapper-auth/LICENSE mobile/src/main/assets/wrapper-LICENSE.txt
           gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :mobile:testDebugUnitTest :mobile:assembleDebug :mobile:assembleDebugAndroidTest
@@ -44,6 +55,11 @@ jobs:
               test "$((alignment))" -ge 16384
             done < "$so.align"
             nm -D --defined-only "$so" | grep -F 'Java_dev_amdl_wrapper_AccountProvider_bind'
+            for extra in libamdl_lite.so libamdl_bridge.so libc++_shared.so; do
+              extracted="$RUNNER_TEMP/${extra%.so}-$abi.so"
+              unzip -p AMDL-M3.apk "lib/$abi/$extra" > "$extracted"
+              test -s "$extracted"
+            done
           done
           sha256sum AMDL-M3.apk AMDL-tests.apk > SHA256SUMS
       - uses: actions/upload-artifact@v6

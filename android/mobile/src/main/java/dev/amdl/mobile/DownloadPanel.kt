@@ -10,7 +10,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import dev.amdl.wrapper.lite.WrapperLiteRuntime
 
 @Composable
 fun DownloadPanel(model: Downloads, audio: Playback, lib: Library, play: (List<Song>, Int) -> Unit, navigate: (Int) -> Unit) {
@@ -18,6 +20,7 @@ fun DownloadPanel(model: Downloads, audio: Playback, lib: Library, play: (List<S
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/*")) {
         if (it != null) model.export(it) else model.exportId = null
     }
+    val wrapperReady = WrapperLiteRuntime.ready
     Column(Modifier.fillMaxWidth().padding(horizontal = Grid.current.margin)) {
         Text("仅限有权保存的音频直链，最大 512 MiB。文件保存在应用内，卸载前请导出。", color = LocalContentColor.current.copy(.65f))
         OutlinedTextField(model.address, { model.address = it.take(4096) }, Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -28,11 +31,25 @@ fun DownloadPanel(model: Downloads, audio: Playback, lib: Library, play: (List<S
             TextButton({ navigate(4) }) { Text("搜索 Apple Music") }
         }
         if (model.busy) {
-            if (model.total > 0) LinearProgressIndicator(progress = { (model.received.toFloat() / model.total).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth())
+            if (model.wrapperBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (model.total > 0) LinearProgressIndicator(progress = { (model.received.toFloat() / model.total).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth())
             else LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("已接收 ${model.received / 1024} KiB")
+            Text((if (model.wrapperBusy) "正在下载并解密整曲… 已接收 " else "已接收 ") + "${model.received / 1024} KiB")
         }
         if (model.message.isNotBlank()) Text(model.message, Modifier.padding(vertical = 10.dp))
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Wrapper Lite 整曲", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (wrapperReady) "可输入 Apple Music 数字歌曲 ID 下载整曲；也可在搜索或榜单的歌曲右侧点下载图标。"
+            else "请先到「资料库 → Apple Music 账号」登录 Wrapper Lite。",
+            Modifier.padding(vertical = 6.dp), color = LocalContentColor.current.copy(.65f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(model.wrapperId, { model.wrapperId = it.filter { c -> c in '0'..'9' }.take(20) },
+                Modifier.weight(1f), enabled = !model.busy && wrapperReady,
+                label = { Text("Apple Music 歌曲 ID") }, singleLine = true)
+            Spacer(Modifier.width(8.dp))
+            Button({ focus.clearFocus(); model.startWrapperById() },
+                enabled = model.ready && wrapperReady && !model.busy && model.wrapperId.isNotBlank()) { Text("下载整曲") }
+        }
         if (model.completed.isNotEmpty()) Text("已下载", Modifier.padding(vertical = 14.dp), fontSize = 20.sp)
         model.completed.forEachIndexed { index, song ->
             key(song.id) {

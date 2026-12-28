@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun AccountPage(model: AccountModel, close: () -> Unit) {
+internal fun AccountPage(model: AccountController, close: () -> Unit) {
     val margin = Grid.current.margin
     val playlists = model.playlists
     val songs = model.songs
