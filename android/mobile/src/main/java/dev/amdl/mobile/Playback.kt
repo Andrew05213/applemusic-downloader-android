@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaMetadata
@@ -16,9 +15,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 fun Song.canPlay(): Boolean {
     val url = source ?: return false
@@ -40,8 +36,9 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     var index by mutableIntStateOf(-1)
         private set
     val current: Song? get() = queue.getOrNull(index)
-    var position by mutableFloatStateOf(0f)
-        private set
+    private var lastPosition by mutableFloatStateOf(0f)
+    val position: Float
+        get() = if (running) engine.currentPosition.coerceAtLeast(0L) / 1000f else lastPosition
     var duration by mutableFloatStateOf(0f)
         private set
     var running by mutableStateOf(false)
@@ -57,7 +54,6 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_LOCAL)
         .build().also { it.addListener(this) }
-    private var polling: Job? = null
     private var segmentStart = 0
     private var reported = false
 
@@ -74,7 +70,7 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         if (queue.isEmpty()) return
         val selected = index.mod(queue.size)
         this.index = selected
-        position = 0f
+        lastPosition = 0f
         duration = 0f
         reported = false
         error = null
@@ -128,7 +124,7 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     private fun readTimes(player: Player) {
         // In particular the store's full track duration is NOT the preview duration.
         duration = player.duration.coerceAtLeast(0L) / 1000f
-        position = player.currentPosition.coerceAtLeast(0L) / 1000f
+        lastPosition = player.currentPosition.coerceAtLeast(0L) / 1000f
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
@@ -141,20 +137,9 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         running = player.isPlaying
         buffering = player.playbackState == Player.STATE_BUFFERING
         readTimes(player)
-        if (running) {
-            if (polling == null) polling = viewModelScope.launch {
-                while (true) {
-                    delay(150)
-                    readTimes(player)
-                }
-            }
-            if (!reported) {
-                reported = true
-                current?.let(onPlayed)
-            }
-        } else {
-            polling?.cancel()
-            polling = null
+        if (running && !reported) {
+            reported = true
+            current?.let(onPlayed)
         }
     }
 
@@ -173,13 +158,11 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     }
 
     fun clear() {
-        polling?.cancel()
-        polling = null
         engine.stop()
         engine.clearMediaItems()
         queue = emptyList()
         index = -1
-        position = 0f
+        lastPosition = 0f
         duration = 0f
         running = false
         buffering = false

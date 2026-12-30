@@ -24,6 +24,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private fun time(seconds: Int) = "${seconds / 60}:" + (seconds % 60).toString().padStart(2, '0')
@@ -31,7 +32,18 @@ private fun time(seconds: Int) = "${seconds / 60}:" + (seconds % 60).toString().
 @Composable
 fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, close: () -> Unit) {
     val playing = audio.running
-    val position = audio.position
+    // Only the expanded player needs progress ticks. Compose suspends its frame
+    // clock when the Activity stops; the service and system controls keep playing.
+    val position = if (playing) {
+        var seconds by remember(audio, song.id) { mutableFloatStateOf(audio.position) }
+        LaunchedEffect(audio, song.id) {
+            while (true) {
+                withFrameMillis { seconds = audio.position }
+                delay(150)
+            }
+        }
+        seconds
+    } else audio.position
     val length = audio.duration
     val seek: (Float) -> Unit = audio::seek
     val grid = Grid.current

@@ -187,6 +187,12 @@ class PlaybackTest {
         scenario.recreate()
         assertSame(audio, connectedPlayback())
         await("recreated UI shows active queue") { running && current == first && queue.size == 2 }
+        scenario.close()
+        val detached = main { audio.position }
+        await("continues without an Activity") { running && position > detached + .8f }
+        scenario = ActivityScenario.launch(MusicActivity::class.java)
+        assertSame(audio, connectedPlayback())
+        await("fresh UI reconnects to active queue") { running && current == first && queue.size == 2 }
     }
 
     @Test fun unavailableSelectionDoesNotPlayAnotherTrack() {
