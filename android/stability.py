@@ -197,7 +197,7 @@ def check_output():
     shell("am", "force-stop", APP)
     output_tests("tree", ["persistedTreeReceivesQueuedDownloads"], 1, tree=True)
     for filename in ("AMDL - Summer.flac", "AMDL - Summer (2).flac"):
-        data = adb("exec-out", "cat", f"'/sdcard/Download/AMDL-Exports/{filename}'").stdout
+        data = adb("exec-out", f"cat '/sdcard/Download/AMDL-Exports/{filename}'").stdout
         if not data.startswith(b"fLaC") or len(data) < 1000:
             raise RuntimeError("Missing or invalid FLAC export")
     passed("System folder grant, persisted preferences, auto export and duplicate name handling")

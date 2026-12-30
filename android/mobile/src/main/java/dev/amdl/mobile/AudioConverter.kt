@@ -9,7 +9,7 @@ import java.io.File
 import kotlin.math.abs
 
 internal data class AudioInfo(val codec: String, val rate: Int, val channels: Int, val bits: Int,
-                              val duration: Double, val bitRate: Long) {
+                              val duration: Double, val bitRate: Long, val tags: Map<String, String>) {
     val lossless get() = codec in setOf("flac", "alac", "wavpack") || codec.startsWith("pcm_s") || codec == "pcm_u8"
 }
 
@@ -26,14 +26,30 @@ internal object AudioConverter {
         val media = session.mediaInformation ?: throw TransferError("无法读取音频参数")
         val stream = media.streams.firstOrNull { it.type == "audio" } ?: throw TransferError("未找到音轨")
         val attrs = stream.allProperties
+        val tags = mutableMapOf<String, String>()
+        for (metadata in listOfNotNull(stream.tags, media.tags)) {
+            for (key in metadata.keys()) {
+                val field = when (val normalized = key.lowercase()) {
+                    "track", "tracknumber" -> "tracknum"
+                    "disc", "discnumber" -> "disk"
+                    "date" -> "year"
+                    else -> normalized
+                }
+                val value = metadata.optString(key).takeIf { it.isNotBlank() } ?: continue
+                tags[field] = when (field) {
+                    "tracknum", "disk" -> value.substringBefore('/')
+                    "year" -> value.take(4)
+                    else -> value
+                }
+            }
+        }
         return AudioInfo(stream.codec.orEmpty(), attrs.optInt("sample_rate"), attrs.optInt("channels"),
             attrs.optInt("bits_per_raw_sample").takeIf { it > 0 } ?: attrs.optInt("bits_per_sample"),
-            media.duration?.toDoubleOrNull() ?: 0.0, attrs.optLong("bit_rate"))
+            media.duration?.toDoubleOrNull() ?: 0.0, attrs.optLong("bit_rate"), tags)
     }
 
-    fun convert(source: File, destination: File, quality: AudioQuality) {
+    fun convert(source: File, destination: File, quality: AudioQuality, original: AudioInfo = probe(source)) {
         require(quality != AudioQuality.SOURCE && source != destination && !destination.exists())
-        val original = probe(source)
         val lossless = quality == AudioQuality.FLAC || quality == AudioQuality.ALAC
         if (lossless && (!original.lossless || original.bits !in listOf(16, 24)))
             throw TransferError("无损转换需要 16 或 24 位无损音源，请选择原格式")

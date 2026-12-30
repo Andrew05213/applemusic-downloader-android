@@ -123,7 +123,13 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
         val source = File(root, id)
         val quality = choice.quality
         val ext = quality.extension.ifEmpty { song.suffix ?: "audio" }
-        val name = OutputNaming.render(choice.pattern, tags(source, song, quality.codec.ifEmpty { ext }), ext)
+        // Android's metadata retriever omits RIFF INFO tags on some releases.
+        val info = if (quality == AudioQuality.SOURCE) {
+            try { AudioConverter.probe(source) } catch (_: TransferError) { null } catch (_: LinkageError) { null }
+        } else AudioConverter.probe(source)
+        val codec = quality.codec.ifEmpty { info?.codec ?: ext }
+        val fields = tags(source, song, codec) + info?.tags.orEmpty().filterKeys { it != "codec" }
+        val name = OutputNaming.render(choice.pattern, fields, ext)
         val mime = when (ext) {
             "m4a" -> "audio/mp4"
             "flac" -> "audio/flac"
@@ -136,7 +142,7 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
             val temp = File(folder, "$id.part")
             try {
                 temp.delete()
-                AudioConverter.convert(source, temp, quality)
+                AudioConverter.convert(source, temp, quality, requireNotNull(info))
                 if (!temp.renameTo(cached)) throw IOException()
             } finally { temp.delete() }
         }
