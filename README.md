@@ -1,150 +1,85 @@
-# Apple Music Downloader — Android arm64 移植
+<h1 align="center">Apple Music Downloader Android</h1>
 
-把 Windows 版的原生引擎（wrapper 的 `lite`）跑在 **arm64 Android** 上。
-无 QEMU、无 chroot、无 root、无 Debian 内核。
+<p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲、播放本地音乐和管理下载。支持后台播放、锁屏控制和逐字歌词，无需 Root、Termux 或电脑常驻。</p>
 
-> ⚠️ **本仓库不包含、也不分发任何 Apple 的二进制。** 运行时需要的 `libCoreFP.so`、
-> `libCoreADI.so`、`libstoreservicescore.so` 等属于 Apple 的专有材料，
-> 请自行从你合法拥有的设备或安装包中取得。详见 `NOTICE`。
+<p align="center">
+  <a href="https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m5-playback"><img alt="Android Verify" src="https://img.shields.io/github/actions/workflow/status/Andrew05213/applemusic-downloader-android/android-stability.yml?branch=codex%2Fandroid-m5-playback&amp;style=flat-square&amp;label=Android%20Verify&amp;labelColor=2B3245"></a>
+  <a href="#下载与安装"><img alt="Android 8.0 及以上" src="https://img.shields.io/badge/Android-8.0%2B-4B67B4?style=flat-square&amp;logo=android&amp;logoColor=white&amp;labelColor=2B3245"></a>
+  <a href="LICENSE"><img alt="许可证 Apache-2.0" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
+  <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues"><img alt="问题反馈" src="https://img.shields.io/badge/%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88-GitHub%20Issues-4B67B4?style=flat-square&logo=github&logoColor=white&labelColor=2B3245"></a>
+  <a href="https://qun.qq.com/universal-share/share?ac=1&amp;authKey=aRFZEm8UHKTmbnDbXMIS9Pb71v0OtSxD%2FEnrQXar%2Bg3%2FkZfYZQKMVCRleIwcV13Q&amp;busi_data=eyJncm91cENvZGUiOiIxMTMxMjc3MDM2IiwidG9rZW4iOiJubVVESUNBODJRSkQ3Q2xMK2VpZWtudjFaNEFlNkloc3ZNVGlaT2hvVWZCVzkwYWJ6MU9ocWJwRExFcFFPQWZzIiwidWluIjoiMzEyOTk0NjcwMSJ9&amp;data=CPyNCmgNvrBf-z0RY3PcYqswhr2yYWEGmBocySkcnBszLAjpuZckyrAk9wups58lj6uLA26mDcYhj1Q9TjhHNw&amp;svctype=4&amp;tempid=h5_group_info"><img alt="QQ 群 1131277036" src="https://img.shields.io/badge/QQ%20%E7%BE%A4-1131277036-4B67B4?style=flat-square&logo=qq&logoColor=white&labelColor=2B3245"></a>
+</p>
 
----
+<p align="center">
+  <a href="#下载与安装">下载与安装</a> · <a href="#界面与快速上手">界面与快速上手</a> · <a href="#功能">功能</a> · <a href="android/README.md">开发文档</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-native">Windows 版</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues">问题反馈</a>
+</p>
 
-## 当前状态（2026-11-02 实测）
+## 下载与安装
 
-| 能力 | 状态 |
-| --- | --- |
-| arm64 交叉编译 | ✅ |
-| Dobby 在 arm64 上构建 | ✅ |
-| lite 在设备上原生运行 | ✅ |
-| `GET /status` → 200 | ✅ |
-| `GET /native/tokens` 未登录 → 401（正确语义） | ✅ |
-| 登录能连到 Apple 并拿到真实认证响应 | ✅ 用假账号验证 |
-| 真实账号登录 + 2FA | ⏸ 等待账号 |
-| 播放/下载解密（FairPlay 钩子） | ❌ x86 专用，需按 arm64 重写 |
-| APK 打包 | ❌ 未开始 |
+当前为 **0.3.0-alpha.2 开发预览版**，支持 Android 8.0 及以上系统，尚未发布正式安装包。正式版本将在 [GitHub Releases](https://github.com/Andrew05213/applemusic-downloader-android/releases) 提供。
 
----
-
-## 关键结论：**不要用应用商店最新 APK 的库**
-
-第一版移植踩了最大的坑：拿 Apple Music **4.9.7.2** 的 arm64 库去配 wrapper，结果
-符号缺失、签名漂移、结构体布局对不上，被迫写了大量 ABI 补丁。
-
-**正确做法**：上游自己发布过 arm64 包：
-
-```bash
-gh release download wrapper.arm64.latest -R WorldObservationLog/wrapper \
-   -p 'Wrapper.arm64.latest.zip' -D /tmp/warm
-```
-
-里面 `rootfs/system/lib64/` 就是 **arm64** 的 Apple 库，而且：
-
-| 判据 | 官方 arm64 包 | 4.9.7.2 APK |
+| 版本 | 适用场景 | 获取方式 |
 | --- | --- | --- |
-| `FootHillConfig::config` | `const&` ✅ | 按值 ❌ |
-| libcurl | 7.64.0 ✅ | 7.84.0 ❌ |
-| libc++ | NDK r23b 同代 ✅ | 更新代 ❌ |
-| `import.h` 缺失符号 | 0 ✅ | 7 ❌ |
+| 开发预览版 | 浏览、试听、导入本地音乐和管理音频文件 | 见 [Android 客户端文档](android/README.md) |
+| 离线测试版 | 在模拟器上验证播放与系统媒体控件 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m5-playback) 中的 `offline-fixture` |
 
-换回官方库后，三个 `make_shared` 不用再手工重建，`accountStore` 等偏移问题也全部消失。
+离线测试包中的 `app.apk` 是测试应用，`tests.apk` 是自动化测试组件，`SHA256SUMS` 用于核对文件。测试包使用独立包名，不包含 Apple 专有库。无需登录即可体验本地播放。
 
----
+## 界面与快速上手
 
-## 构建
+以下截图来自 [Android 15 模拟器的离线验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52786010739)，系统媒体卡片使用示例曲目《夏至》。点击图片可查看大图。
 
-前提：`clang` `lld`（`apt install clang lld`）、`gh`、`python3`。
+<p align="center">
+  <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" width="24%" alt="资料库中的导入音乐按钮、本地曲目和收藏"></a>
+  <a href="docs/screenshots/playing.png"><img src="docs/screenshots/playing.png" width="24%" alt="播放页的曲目信息、进度条和队列入口"></a>
+  <a href="docs/screenshots/notification.png"><img src="docs/screenshots/notification.png" width="24%" alt="下拉通知栏中的媒体卡片"></a>
+  <a href="docs/screenshots/lockscreen.png"><img src="docs/screenshots/lockscreen.png" width="24%" alt="锁屏时的歌曲信息和播放控制"></a>
+</p>
 
-```bash
-# 1. 依赖源码（cJSON v1.7.19 + Dobby 固定 commit）
-./scripts/fetch_deps.sh
+### 导入音乐与同步歌词
 
-# 2. NDK sysroot（按需抽取约 51MB，而不是整包 717MB）
-python3 scripts/fetch_sysroot.py
-# Android 版 compiler-rt（系统的 clang 不自带），路径按你的 clang 版本调整
-cp ndk/usr/lib/aarch64-linux-android/libclang_rt.builtins-aarch64-android.a \
-   /usr/lib/llvm-18/lib/clang/18/lib/linux/
+1. 打开「资料库」，点「导入音乐」，通过系统文件选择器选取音频。移出资料库不会删除原文件。
+2. 点一首歌进入播放页。拖动进度条定位，点「播放队列」切歌，点爱心收藏。
+3. 点「歌词 → 选择 LRC 歌词」，选取 UTF-8 编码的 LRC 文件。普通歌词按行同步，带字词时间戳的歌词会逐字高亮。
 
-# 3. Dobby
-./scripts/build_dobby.sh
+### 后台播放与耳机控制
 
-# 4. Apple 原生库（从上游官方 arm64 包提取；本仓库不分发这些二进制）
-./scripts/fetch_official_arm64.sh
+1. 播放音乐后返回桌面或锁屏，歌曲会继续播放。下拉通知栏或点亮锁屏，即可查看歌名、艺人并控制播放。
+2. 用耳机的播放键暂停或继续。在连续的本地播放队列中，还可以用上一首、下一首按键切歌。具体按键和锁屏样式取决于耳机及系统设置。
+3. 点击媒体卡片回到应用，再点底栏封面展开播放页。拔出耳机或断开当前蓝牙音频输出时，播放器会响应系统的音频输出变化提醒并暂停。
 
-# 5. wrapper 源码 + 补丁
-curl -L https://codeload.github.com/WorldObservationLog/wrapper/tar.gz/2fd7e0eaef081f93cf687428b965674937832ba4 -o /tmp/wrapper.tar.gz
-mkdir -p wrapper-src && tar xzf /tmp/wrapper.tar.gz -C wrapper-src --strip-components=1
-git init -q wrapper-src
-git -C wrapper-src add -A && git -C wrapper-src -c user.email=a@b -c user.name=a commit -qm base
-for p in lite-native lite-session lite-store-bridge; do
-  git -C wrapper-src apply --recount --unidiff-zero "patches/$p.patch"
-done
-git -C wrapper-src am patches/arm64-adaptations.patch   # 三处 arm64 适配
+## 功能
 
-# 6. 构建（sret 跳板清单 sret_needed.txt 已随仓库提供）
-./scripts/build_lite3.sh
+- **浏览与搜索**　在「主页」或「新发现」切换地区，在「搜索」中输入歌名、艺人，或粘贴 Apple Music 单曲、专辑链接。
+- **试听**　点标有「试听」的曲目播放官方片段。试听不会自动连播下一段，也不会保存为音频文件。
+- **资料库**　管理本地曲目、收藏和最近播放。只有实际开始播放的歌曲才会记入历史。
+- **直链下载**　在「下载」页粘贴有权保存的 HTTPS 音频直链，单文件最大 512 MiB。点「导出文件」保存到指定位置，卸载应用前请先导出需要保留的音乐。
+- **外观**　点击右上角的月亮或太阳切换深浅色模式，应用会记住选择。
 
-# 7. 运行
-./scripts/run_lite3.sh &
-python3 -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:12341/status').read().decode())"
+## 参与开发
+
+Android 客户端使用 Kotlin、Jetpack Compose 和 Media3。离线验收使用 JDK 17、Gradle 8.9、Android SDK 35、NDK 27.2.12479018、CMake 3.22.1 和 Python 3。进入 `android` 目录后执行以下命令。
+
+```sh
+python3 -m unittest -v test_fetch_auth
+python3 fetch-auth.py
+gradle -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 ```
 
-预期输出：`{"code":0,"msg":"SUCCESS","data":{"regions":[]}}`
+[播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)独立验证账号状态和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
 
-> `sret_needed.txt` 是 ABI 审计的产物（16 个需要跳板的符号名，不含任何二进制）。
-> 如果你有另一套 ABI 的参考库，可以用 `scripts/audit_abi.py` 重新生成。
+欢迎通过 [GitHub Issues](https://github.com/Andrew05213/applemusic-downloader-android/issues) 反馈问题，加入交流 QQ 群（**1131277036**）讨论，或提交 Pull Request。反馈时请附应用版本、机型、Android 版本和复现步骤。请勿上传密码、验证码、令牌、会话文件或私人音乐。
 
-## arm64 移植的三个真问题
+## 项目文档
 
-### 1. sret 寄存器不同（必须修）
+- [Android 客户端与构建说明](android/README.md)
+- [早期移植设计与实验记录](reports/design.md)
+- [第三方来源与授权](NOTICE)
 
-C++ 返回非平凡类型时，x86-64 SysV 把隐藏返回指针放 **rdi**（参数 1），AArch64 放 **x8**。
-wrapper 的 `import.h` 按 x86-64 写死，所以这类导入在 arm64 上全部传错寄存器。
+## 许可证
 
-修法：汇编跳板 `mov x8, x0` + 其余参数整体左移，再用 `objcopy --redefine-sym`
-批量改名，**调用点一行不用改**。官方库下共 16 个符号需要跳板。
+本项目的原创代码和修改采用 [Apache License 2.0](LICENSE)。第三方组件保留各自的版权和许可证声明。
 
-### 2. 播放路径的寄存器钩子是 x86 专属（未解决）
+## 第三方说明
 
-`lite/playback.cpp` 的 `r1_capture_cb` 直接从 `rsi/r9/rbp/rcx` 读调用现场，
-并从 `rbp - 0x2000` 拷 0x2100 字节栈缓冲区；挂载点是 `base + 0x1d5709`，
-而这个偏移**不是指令对齐的**（`% 4 == 1`），落在一条指令中间。
-
-arm64 上必须重新做运行时分析，静态平移不可行。移植时先用
-`#if !defined(__x86_64__) return;` 短路，保证登录/服务可用。
-
-### 3. 未登录时 `offline_available_impl()` 会挂
-
-它要向 Apple 查订阅状态。加 `AMDL_SKIP_OFFLINE_CHECK=1` 跳过。
-
----
-
-## 登录与 2FA
-
-登录走 stdin：`lite --native-login-stdin --base-dir /data`，喂一行 JSON：
-
-```json
-{"appleEmail":"...","applePassword":"..."}
-```
-
-出现 `AMDL_NATIVE_EVENT:{"type":"two_factor_required"}` 后，再喂 `{"code":"123456"}`。
-
-**2FA 对话框**由 `dialogHandler` 处理。默认只自动选 "Use Existing Apple ID"，
-其它对话框只打印按钮。可用环境变量在运行时选择：
-
-```bash
-AMDL_DIALOG_SELECT_INDEX=1     # 按序号
-AMDL_DIALOG_SELECT=Retry       # 按标题子串（不区分大小写）
-```
-
-> 没有受信任 Apple 设备时，短信验证码需要在这一步手动选择；
-> 部分账号状态下 Apple 会直接要求「账户恢复」，那就拿不到验证码了。
-
----
-
-## 目录
-
-```
-scripts/   构建、运行、审计、取官方库
-patches/   wrapper 的上游补丁 + arm64 兼容层
-reports/   设计文档与实测记录
-```
+本项目与 Apple 无隶属关系，不分发 Apple 专有二进制文件。请只访问和保存你有权使用的内容。目录和试听的可用性因地区而异。
