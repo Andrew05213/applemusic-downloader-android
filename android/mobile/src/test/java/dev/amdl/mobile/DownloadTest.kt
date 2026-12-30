@@ -55,4 +55,28 @@ class DownloadTest {
             assertEquals("abc", part.readText())
         } finally { part.delete() }
     }
+
+    @Test fun nativeTemplateAndPadding() {
+        val tags = mapOf("tracknum" to "7", "title" to "夏至", "artist" to "AMDL", "disk" to "1", "codec" to "FLAC")
+        assertEquals("1-07. 夏至 [FLAC].flac",
+            OutputNaming.render("{disk}-{tracknum:02d}. {title} [{codec}]", tags, "flac"))
+        assertEquals("07 夏至.m4a", OutputNaming.render("{SongNumer} {SongName}", tags, "m4a"))
+        assertEquals("夏至.mp3", OutputNaming.render("{album} - {title}", tags, "mp3"))
+    }
+
+    @Test fun templateDoesNotAcceptPathsOrUnknownFields() {
+        for (s in listOf("../{title}", "..", "", "{bad}", "{artist:02d}", "{title}.mp3", "a:b", "x{title",
+            "文".repeat(86), "dir\\name", "{disk:090d}")) assertFalse(s, OutputNaming.valid(s))
+        for (field in OutputNaming.fields) assertTrue(field, OutputNaming.valid("{$field}"))
+    }
+
+    @Test fun metadataCannotEscapeTheDirectory() {
+        val name = OutputNaming.render("{title}", mapOf("title" to "../A:B?*"), "mp3")
+        assertEquals("A_B.mp3", name)
+        assertEquals("_CON.flac", OutputNaming.render("{title}", mapOf("title" to "CON"), "flac"))
+        val long = OutputNaming.render("{title}", mapOf("title" to "🎵".repeat(100)), "mp3")
+        assertTrue(long.toByteArray().size <= 214)
+        assertFalse(long.contains("?"))
+        assertTrue(long.endsWith("🎵.mp3"))
+    }
 }

@@ -1,0 +1,129 @@
+package dev.amdl.mobile
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
+import kotlinx.coroutines.*
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class AudioOutputTest {
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun audio(vararg args: String) {
+        val session = FFmpegKit.executeWithArguments(arrayOf("-v", "error", "-nostdin", "-n", *args))
+        assertTrue(session.output.take(500), ReturnCode.isSuccess(session.returnCode))
+    }
+
+    private fun tone(path: File, bits: Int) {
+        audio("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+            "-ac", "2", "-c:a", "pcm_s${bits}le", "-metadata", "title=Summer", "-metadata",
+            "artist=AMDL", "-f", "wav", path.path)
+    }
+
+    @Test fun realCodecsAndLosslessRoundTrip() {
+        val root = File(app.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            for (bits in listOf(16, 24)) {
+                val wav = File(root, "source-$bits.wav")
+                tone(wav, bits)
+                val pcm = File(root, "source-$bits.raw")
+                audio("-i", wav.path, "-f", "s24le", pcm.path)
+                for (quality in AudioQuality.entries.drop(1)) {
+                    if (bits == 24 && quality in listOf(AudioQuality.MP3, AudioQuality.AAC)) continue
+                    val out = File(root, "$bits-${quality.name}.part")
+                    AudioConverter.convert(wav, out, quality)
+                    val info = AudioConverter.probe(out)
+                    assertEquals(quality.codec, info.codec)
+                    assertEquals(48000, info.rate)
+                    assertEquals(2, info.channels)
+                    assertEquals(2.0, info.duration, 0.1)
+                    val decoded = File(root, "$bits-${quality.name}.raw")
+                    audio("-i", out.path, "-f", "s24le", decoded.path)
+                    assertTrue(decoded.length() > 500000)
+                    if (quality == AudioQuality.FLAC || quality == AudioQuality.ALAC) {
+                        assertEquals(bits, info.bits)
+                        assertArrayEquals(pcm.readBytes(), decoded.readBytes())
+                    } else {
+                        if (quality == AudioQuality.MP3) assertEquals(320000L, info.bitRate)
+                        val rejected = File(root, "rejected")
+                        assertThrows(TransferError::class.java) { AudioConverter.convert(out, rejected, AudioQuality.FLAC) }
+                        assertFalse(rejected.exists())
+                    }
+                }
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun privateExportAndCleanup() {
+        val root = File(app.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        val prefs = app.getSharedPreferences(root.name, 0)
+        try {
+            val source = File(root, UUID.randomUUID().toString())
+            tone(source, 16)
+            val files = DownloadFiles(root, prefs, app.contentResolver)
+            val song = files.inspect(source, source)
+            runBlocking(Dispatchers.Main) {
+                files.exports.configure(OutputSettings(AudioQuality.FLAC, "{artist} - {title} [{codec}]"))
+                files.exports.process(song, manual = false)
+                assertEquals("AMDL - Summer [FLAC].flac", files.exports.results[song.id]?.text)
+                val again = DownloadFiles(root, prefs, app.contentResolver)
+                again.load()
+                assertEquals(AudioQuality.FLAC, again.exports.settings.quality)
+                assertTrue(again.exports.sizes.getValue(song.id) > 0)
+                again.exports.process(song, manual = true) {
+                    assertEquals("AMDL - Summer [FLAC].flac", it.name)
+                    assertEquals("audio/flac", it.mime)
+                }
+                again.exports.forget(song)
+                assertTrue(again.exports.sizes.isEmpty())
+            }
+            assertTrue(source.exists())
+            assertTrue(File(root, "output").listFiles()!!.isEmpty())
+        } finally {
+            root.deleteRecursively()
+            app.deleteSharedPreferences(root.name)
+        }
+    }
+
+    @Test fun persistedTreeReceivesQueuedDownloads() {
+        if (InstrumentationRegistry.getArguments().getString("m6Tree") != "true") return
+        check(BuildConfig.M3_FIXTURE && app.packageName == "dev.amdl.mobile.fixture")
+        val root = File(app.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        val scope = MainScope()
+        try {
+            val source = File(root, "tone.wav")
+            tone(source, 16)
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("ok")
+                    .body(source.readBytes().toResponseBody("audio/wav".toMediaType())).build()
+            }.build()
+            val files = DownloadFiles(File(root, "music"), app.getSharedPreferences("download-names", 0), app.contentResolver)
+            val settings = files.exports.settings
+            assertEquals(AudioQuality.FLAC, settings.quality)
+            assertTrue(android.net.Uri.parse(requireNotNull(settings.tree)).lastPathSegment!!.endsWith("/AMDL-Exports"))
+            runBlocking(Dispatchers.Main) {
+                val q = DownloadQueue(files, QueueStore(File(root, "snapshot")), client, scope)
+                withTimeout(45000) {
+                    while (!q.ready) delay(50)
+                    q.enqueue("https://example.org/a.wav\nhttps://example.org/b.wav")
+                    while (files.completed.size < 2 || files.exports.results.size < 2 || files.exports.pending.isNotEmpty()) delay(50)
+                }
+                val results = files.exports.results.values.map { it.text }.toSet()
+                assertEquals(setOf("已导出 · AMDL - Summer.flac", "已导出 · AMDL - Summer (2).flac"), results)
+                files.completed.forEach { files.exports.forget(it) }
+            }
+        } finally {
+            runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+            root.deleteRecursively()
+        }
+    }
+}

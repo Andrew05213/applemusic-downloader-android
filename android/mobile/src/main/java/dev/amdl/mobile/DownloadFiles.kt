@@ -8,7 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal class DownloadFiles(val root: File, val prefs: SharedPreferences) {
+internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resolver: android.content.ContentResolver) {
+    val exports = AudioExports(root, prefs, resolver)
     var completed by mutableStateOf(emptyList<Song>())
         private set
     var sizes by mutableStateOf(emptyMap<String, Long>())
@@ -26,6 +27,7 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences) {
                 .mapNotNull { file -> runCatching { inspect(file, file) to file.length() }.getOrNull() }
         }
         completed = tracks.map { it.first }
+        exports.restore(completed)
         sizes = tracks.associate { it.first.id to it.second }
         refreshSpace()
     }
@@ -42,6 +44,7 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences) {
     }
 
     suspend fun removed(song: Song) {
+        exports.forget(song)
         sizes = sizes - song.id
         completed = completed.filterNot { it.id == song.id }
         refreshSpace()

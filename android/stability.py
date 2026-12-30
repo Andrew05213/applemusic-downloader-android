@@ -146,6 +146,62 @@ def check_downloads():
     passed("Parallel setting survives process restart, both themes render")
 
 
+def tap_picker(*labels):
+    # Only the CI emulator's system document picker, scoped to the synthetic test directory.
+    deadline = time.monotonic() + 22
+    while time.monotonic() < deadline:
+        try:
+            shell("uiautomator", "dump", "/sdcard/output-picker.xml", timeout=12)
+            tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/output-picker.xml").stdout)
+            for node in tree.iter("node"):
+                if node.get("package") not in ("com.google.android.documentsui", "com.android.documentsui", "android"):
+                    continue
+                label = node.get("text", "").strip().lower()
+                if label in labels and node.get("enabled") == "true":
+                    tap({label: node.get("bounds")}, label)
+                    time.sleep(0.8)
+                    return
+        except (subprocess.TimeoutExpired, ElementTree.ParseError):
+            pass
+        time.sleep(0.5)
+    raise RuntimeError(f"Missing system picker option {labels}")
+
+
+def output_tests(name, classes, count, tree=False):
+    tests = ",".join("dev.amdl.mobile.AudioOutputTest#" + method for method in classes)
+    result = shell("am", "instrument", "-w", "-e", "class", tests, "-e", "m6Tree", str(tree).lower(),
+                   APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=150)
+    (OUT / f"{name}.txt").write_text(result)
+    print(result)
+    if not re.search(rf"^OK \({count} tests?\)$", result, re.MULTILINE):
+        raise RuntimeError(f"Audio output test failed: {name}")
+
+
+def check_output():
+    output_tests("codecs", ["realCodecsAndLosslessRoundTrip", "privateExportAndCleanup"], 2)
+    passed("16/24-bit ALAC and FLAC PCM round trip, MP3 320k, AAC-LC, template and cache cleanup")
+    shell("mkdir", "-p", "/sdcard/Download/AMDL-Exports")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("output-home", "下载"), "下载")
+    tap(screen("output-entry", "下载偏好"), "下载偏好")
+    tap(screen("preferences", "默认音质", "选择文件夹", "保存设置"), "默认音质")
+    tap(screen("quality", "ALAC 无损", "FLAC 无损", "MP3 · 320 kbps", "AAC-LC · 256 kbps"), "FLAC 无损")
+    tap(screen("flac", "FLAC 无损", "选择文件夹"), "选择文件夹")
+    tap_picker("amdl-exports")
+    tap_picker("use this folder")
+    tap_picker("allow")
+    tap(screen("output-selected", "保存设置", "FLAC 无损"), "保存设置")
+    screen("output-saved", "FLAC 无损 · AMDL-Exports")
+    shell("am", "force-stop", APP)
+    output_tests("tree", ["persistedTreeReceivesQueuedDownloads"], 1, tree=True)
+    for filename in ("AMDL - Summer.flac", "AMDL - Summer (2).flac"):
+        data = adb("exec-out", "cat", f"'/sdcard/Download/AMDL-Exports/{filename}'").stdout
+        if not data.startswith(b"fLaC") or len(data) < 1000:
+            raise RuntimeError("Missing or invalid FLAC export")
+    passed("System folder grant, persisted preferences, auto export and duplicate name handling")
+
+
 def seed_files():
     # Seed only this fresh install, after instrumentation has finished.
     shell("am", "force-stop", APP)
@@ -234,6 +290,7 @@ def main():
     try:
         install_and_test_audio()
         check_downloads()
+        check_output()
         seed_files()
         launch(cold=True)
         home = screen("cold", "热门歌曲", "资料库")

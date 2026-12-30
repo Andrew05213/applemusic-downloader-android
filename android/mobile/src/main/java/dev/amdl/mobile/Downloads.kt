@@ -86,7 +86,26 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
         private set
     var address by mutableStateOf("")
     var wrapperId by mutableStateOf("")
-    var exportId by mutableStateOf<String?>(null)
+    private var exportFile: ExportFile? = null
+    private var exportSong by mutableStateOf<String?>(null)
+    internal fun isExporting(song: Song) = song.id == exportSong || song.id in files.exports.pending
+    internal fun requestExport(song: Song, pick: (ExportFile) -> Unit) {
+        if (exportSong != null || isExporting(song) || song !in completed) return
+        message = ""
+        exportSong = song.id
+        viewModelScope.launch {
+            try {
+                files.exports.process(song, manual = true) {
+                    pick(it)
+                    exportFile = it
+                }
+                files.refreshSpace()
+            } finally {
+                if (exportFile == null) exportSong = null
+            }
+        }
+    }
+
     private var cancelled = false
 
     fun start() {
@@ -201,7 +220,7 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
 
     fun remove(song: Song, done: () -> Unit) {
         val id = song.id.removePrefix("download:")
-        if (song !in completed || !uuid(id)) return
+        if (isExporting(song) || song !in completed || !uuid(id)) return
         viewModelScope.launch {
             val removed = withContext(Dispatchers.IO) {
                 val file = File(root, id)
@@ -217,19 +236,24 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun export(uri: Uri) {
-        val id = exportId?.removePrefix("download:") ?: return
-        exportId = null
-        if (!uuid(id) || uri.scheme != "content") return
+    fun export(uri: Uri?) {
+        val file = exportFile ?: return
+        exportFile = null
+        if (uri == null) {
+            exportSong = null
+            return
+        }
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    File(root, id).inputStream().use { input ->
-                        requireNotNull(app.contentResolver.openOutputStream(uri, "wt")).use { input.copyTo(it) }
-                    }
-                }.isSuccess
+            try {
+                files.exports.writePicked(file, uri)
+                message = "音频已导出"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message = "导出失败，请检查目标目录"
+            } finally {
+                exportSong = null
             }
-            message = if (ok) "音频已导出" else "导出失败，请检查目标目录"
         }
     }
 

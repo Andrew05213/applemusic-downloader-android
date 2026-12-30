@@ -38,7 +38,7 @@ internal class DownloadQueue(
     companion object {
         private var instance: DownloadQueue? = null
         fun get(app: Application): DownloadQueue = instance ?: DownloadQueue(
-            DownloadFiles(File(app.filesDir, "music"), app.getSharedPreferences("download-names", 0)),
+            DownloadFiles(File(app.filesDir, "music"), app.getSharedPreferences("download-names", 0), app.contentResolver),
             QueueStore(File(app.noBackupFilesDir, "direct-queue")),
             OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
                 .callTimeout(15, TimeUnit.MINUTES).connectTimeout(10, TimeUnit.SECONDS)
@@ -203,6 +203,10 @@ internal class DownloadQueue(
                     files.added(song)
                     val remaining = tasks - task
                     if (!save(remaining)) tasks = remaining
+                }
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    files.exports.process(song, manual = false)
+                    files.refreshSpace()
                 }
             } catch (e: CancellationException) {
                 throw e

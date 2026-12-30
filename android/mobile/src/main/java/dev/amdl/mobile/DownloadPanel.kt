@@ -26,7 +26,7 @@ private fun bytesLabel(bytes: Long): String = when {
 }
 
 internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib: Library,
-    play: (List<Song>, Int) -> Unit, catalog: (String) -> Unit, showAccount: () -> Unit, export: (String) -> Unit) {
+    play: (List<Song>, Int) -> Unit, catalog: (String) -> Unit, showAccount: () -> Unit, export: (ExportFile) -> Unit) {
     val queue = model.direct
     val files = queue.files
     val completed = files.completed
@@ -38,11 +38,12 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                 Icon(Icons.Rounded.Folder, null, tint = rose, modifier = Modifier.size(28.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text("已下载 ${completed.size} 首", fontWeight = FontWeight.SemiBold)
-                    Text("占用 ${bytesLabel(files.sizes.values.sum())} · 可用 ${bytesLabel(files.available)}",
+                    Text("占用 ${bytesLabel(files.sizes.values.sum() + files.exports.sizes.values.sum())} · 可用 ${bytesLabel(files.available)}",
                         style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.62f))
                 }
                 ParallelMenu(queue)
             }
+            OutputPreferences(files.exports)
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = LocalContentColor.current.copy(.08f))
             val input = model.address.trim()
             val share = remember(input) {
@@ -154,13 +155,22 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                 Cover(song, Modifier.size(45.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     Title(song)
-                    files.sizes[song.id]?.let { Text(bytesLabel(it), style = MaterialTheme.typography.bodySmall) }
+                    val original = files.sizes[song.id] ?: 0L
+                    val converted = files.exports.sizes[song.id]
+                    Text(bytesLabel(original) + (converted?.let { " + " + bytesLabel(it) } ?: ""),
+                        style = MaterialTheme.typography.bodySmall)
+                    files.exports.results[song.id]?.let { result ->
+                        Text(result.text, style = MaterialTheme.typography.bodySmall,
+                            color = if (result.failed) MaterialTheme.colorScheme.error else LocalContentColor.current.copy(.7f))
+                    }
                 }
-                Action(Icons.Rounded.SaveAlt, "导出文件") {
-                    model.exportId = song.id
-                    export(song.title.replace('/', '_') + (song.suffix?.let { ".$it" } ?: ""))
+                if (model.isExporting(song)) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text("处理中", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Action(Icons.Rounded.SaveAlt, "导出文件") { model.requestExport(song, export) }
+                    Action(Icons.Rounded.DeleteOutline, "删除文件") { confirm = true }
                 }
-                Action(Icons.Rounded.DeleteOutline, "删除文件") { confirm = true }
             }
             if (confirm) AlertDialog(onDismissRequest = { confirm = false },
                 title = { Text("删除已下载的音频？") }, text = { Text(song.title + " 将从应用资料库中删除，已导出的副本不受影响。") },

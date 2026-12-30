@@ -1,5 +1,7 @@
 package dev.amdl.mobile
 
+import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -35,8 +37,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val browser = LocalUriHandler.current
     val dim = LocalContentColor.current.copy(alpha = .62f)
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), lib::importAudio)
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/*")) {
-        if (it != null) downloads.export(it) else downloads.exportId = null
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        downloads.export(if (it.resultCode == Activity.RESULT_OK) it.data?.data else null)
     }
     val offline = downloads.completed + lib.local
     val history = lib.history
@@ -79,7 +81,10 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 dir.query = link
                 dir.search()
                 navigate(4)
-            }, showAccount) { export.launch(it) }
+            }, showAccount) { output ->
+                export.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(output.mime).putExtra(Intent.EXTRA_TITLE, output.name))
+            }
             return@LazyColumn
         }
         if (page < 2) {

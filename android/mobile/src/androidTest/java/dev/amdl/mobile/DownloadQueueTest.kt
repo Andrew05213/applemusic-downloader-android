@@ -50,7 +50,7 @@ class DownloadQueueTest {
                 .code(status(chain)).message("fixture").body(wav.toResponseBody("audio/wav".toMediaType())).build()
         }.build()
         try {
-            val files = DownloadFiles(File(folder, "music"), app.getSharedPreferences(folder.name, 0))
+            val files = DownloadFiles(File(folder, "music"), app.getSharedPreferences(folder.name, 0), app.contentResolver)
             val queue = main { DownloadQueue(files, QueueStore(snapshot), client, scope) }
             await { queue.ready }
             test(queue, snapshot)
@@ -173,7 +173,7 @@ class DownloadQueueTest {
             File(root, tasks[0].id).writeBytes(wav)
             File(root, tasks[1].id + ".part").writeText("incomplete")
             val unrelated = File(root, "other.part").apply { writeText("untouched") }
-            val files = DownloadFiles(root, app.getSharedPreferences(folder.name, 0))
+            val files = DownloadFiles(root, app.getSharedPreferences(folder.name, 0), app.contentResolver)
             val client = OkHttpClient.Builder().addInterceptor { chain ->
                 calls.add(chain.request().url.pathSegments.last())
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
