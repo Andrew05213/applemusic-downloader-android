@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -30,7 +32,8 @@ fun Song.canPlay(): Boolean {
     }
 }
 
-/** All player callbacks and UI commands run on the main thread. No player exists until first use. */
+/** Service-owned state. All session commands and callbacks run on the main thread. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     var queue by mutableStateOf(emptyList<Song>())
         private set
@@ -49,7 +52,11 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         private set
     var onPlayed: (Song) -> Unit = {}
 
-    private var engine: ExoPlayer? = null
+    internal val engine = ExoPlayer.Builder(app)
+        .setAudioAttributes(AudioAttributes.DEFAULT, true)
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_LOCAL)
+        .build().also { it.addListener(this) }
     private var polling: Job? = null
     private var segmentStart = 0
     private var reported = false
@@ -65,32 +72,38 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
 
     fun select(index: Int) {
         if (queue.isEmpty()) return
-        segmentStart = index.mod(queue.size)
-        this.index = segmentStart
+        val selected = index.mod(queue.size)
+        this.index = selected
         position = 0f
         duration = 0f
         reported = false
         error = null
-        // A store preview requires a new user gesture. Don't even preload a preview
-        // from the end of a local playlist, or continue automatically after one.
-        var end = segmentStart + 1
-        if (!queue[segmentStart].preview) {
+        // Include previous local tracks for system controls. Never put a preview
+        // into a continuous playlist, even as a preloaded neighbor.
+        segmentStart = selected
+        var end = selected + 1
+        if (!queue[selected].preview) {
+            while (segmentStart > 0 && !queue[segmentStart - 1].preview) segmentStart--
             while (end < queue.size && !queue[end].preview) end++
         }
-        val segment = queue.subList(segmentStart, end).map { track ->
-            MediaItem.Builder().setMediaId(track.id).setUri(requireNotNull(track.source)).build()
+        val segment = queue.subList(segmentStart, end).mapIndexed { offset, track ->
+            val metadata = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .build()
+            // Local Song ids can include document URIs. Use opaque queue indices in the session.
+            MediaItem.Builder().setMediaId((segmentStart + offset).toString())
+                .setMediaMetadata(metadata).setUri(requireNotNull(track.source)).build()
         }
-        val player = engine ?: ExoPlayer.Builder(getApplication<Application>())
-            .setAudioAttributes(AudioAttributes.DEFAULT, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build().also { engine = it; it.addListener(this) }
-        player.setMediaItems(segment, 0, 0L)
+        val player = engine
+        player.setMediaItems(segment, selected - segmentStart, 0L)
         player.prepare()
         player.play()
     }
 
     fun toggle() {
-        val player = engine ?: return
+        if (queue.isEmpty()) return
+        val player = engine
         error = null
         when {
             player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE ->
@@ -101,14 +114,15 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     }
 
     fun seek(seconds: Float) {
-        val player = engine ?: return
+        if (queue.isEmpty()) return
+        val player = engine
         if (!seconds.isFinite() || !player.isCurrentMediaItemSeekable || duration <= 0f) return
         player.seekTo((seconds.coerceIn(0f, duration) * 1000).toLong())
         readTimes(player)
     }
 
     fun pause() {
-        engine?.pause()
+        engine.pause()
     }
 
     private fun readTimes(player: Player) {
@@ -118,7 +132,7 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
-        if (player !== engine) return
+        if (player !== engine || player.mediaItemCount == 0) return
         val active = segmentStart + player.currentMediaItemIndex
         if (active != index) {
             index = active
@@ -161,9 +175,8 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     fun clear() {
         polling?.cancel()
         polling = null
-        engine?.removeListener(this)
-        engine?.release()
-        engine = null
+        engine.stop()
+        engine.clearMediaItems()
         queue = emptyList()
         index = -1
         position = 0f
@@ -174,7 +187,8 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     }
 
     override fun onCleared() {
-        clear()
+        engine.removeListener(this)
+        engine.release()
         super.onCleared()
     }
 }

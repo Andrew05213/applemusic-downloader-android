@@ -1,7 +1,7 @@
 name: Android account checks
 on:
   push:
-    branches: [codex/android-m4-account-ci]
+    branches: [codex/android-m4-account-ci, codex/android-m5-playback]
   pull_request:
     paths:
       - 'android/mobile/**'

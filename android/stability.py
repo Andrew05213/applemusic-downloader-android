@@ -1,4 +1,4 @@
-"""M4.2 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""M5 offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -44,7 +44,7 @@ def capture(name):
     (OUT / f"{name}.png").write_bytes(png)
 
 
-def screen(name, *required, absent=()):
+def screen(name, *required, absent=(), package=APP):
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
         try:
@@ -53,7 +53,7 @@ def screen(name, *required, absent=()):
                 tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/stability.xml").stdout)
                 labels = {}
                 for node in tree.iter("node"):
-                    if node.get("package") != APP:
+                    if node.get("package") != package:
                         continue
                     for key in ("text", "content-desc"):
                         if label := node.get(key):
@@ -64,6 +64,8 @@ def screen(name, *required, absent=()):
         except (subprocess.TimeoutExpired, ElementTree.ParseError):
             pass
         time.sleep(1)
+    if package == "com.android.systemui":
+        print("Last system labels:", list(labels) if "labels" in locals() else [])
     raise RuntimeError(f"{name}: expected {required}, forbidden {absent}")
 
 
@@ -86,6 +88,8 @@ def install_and_test_audio():
     shell("wm", "size", "720x1560")
     shell("wm", "density", "280")
     shell("input", "keyevent", "82")
+    # Enable the swipe lock screen only on this fresh, disposable AVD.
+    shell("locksettings", "set-disabled", "false")
     shell("wm", "dismiss-keyguard")
     shell("cmd", "connectivity", "airplane-mode", "enable")
     shell("svc", "wifi", "disable")
@@ -98,9 +102,9 @@ def install_and_test_audio():
                    APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=150)
     (OUT / "playback.txt").write_text(result)
     print(result)
-    if not re.search(r"^OK \(2 tests\)$", result, re.MULTILINE):
+    if not re.search(r"^OK \(3 tests\)$", result, re.MULTILINE):
         raise RuntimeError("Local playback instrumentation failed; see playback.txt")
-    passed("Two Media3 tests including seek, pause, queue transitions and missing sources")
+    passed("Three Media3 tests including notification token, media keys, activity recreation, seek and queue")
 
 
 def seed_files():
@@ -154,14 +158,35 @@ def check_playback():
     screen("playing", "播放队列", "暂停")
     ui = pid(APP)
     shell("input", "keyevent", "KEYCODE_HOME")
+    time.sleep(2)
+    shell("cmd", "statusbar", "expand-notifications")
+    panel = screen("notification", "下载的音乐", "Pause", package="com.android.systemui")
+    tap(panel, "Pause")
+    paused = screen("notification-paused", "下载的音乐", "Play", package="com.android.systemui")
+    tap(paused, "Play")
+    screen("notification-resumed", "下载的音乐", "Pause", package="com.android.systemui")
+    shell("cmd", "statusbar", "collapse")
+    passed("Notification shade displays the current track and controls background playback")
+
+    shell("input", "keyevent", "KEYCODE_SLEEP")
     time.sleep(3)
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    time.sleep(2)
+    policy = shell("dumpsys", "window", "policy")
+    if not re.search(r"\b(showing|mShowingLockscreen|mKeyguardShowing)=true", policy):
+        raise RuntimeError("Emulator did not show the lock screen")
+    locked = screen("lockscreen", "下载的音乐", "Pause", package="com.android.systemui")
+    tap(locked, "Pause")
+    screen("locked-paused", "下载的音乐", "Play", package="com.android.systemui")
+    shell("input", "keyevent", "KEYCODE_MEDIA_PLAY")
+    screen("locked-resumed", "下载的音乐", "Pause", package="com.android.systemui")
+    passed("Lock screen displays media controls and responds to pause and media play")
+    shell("wm", "dismiss-keyguard")
     launch()
-    paused = screen("paused", "播放队列", "播放", absent=("暂停",))
+    screen("resumed", "播放队列", "暂停")
     if pid(APP) != ui:
         raise RuntimeError("App was restarted instead of resumed")
-    tap(paused, "播放")
-    screen("resumed", "播放队列", "暂停")
-    passed("Local playback pauses on backgrounding and resumes on request")
+    passed("UI reattaches to ongoing playback without restarting")
 
     shell("am", "force-stop", APP)
     launch(cold=True)
@@ -181,7 +206,7 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M4.2 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## M5 offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
         seed_files()

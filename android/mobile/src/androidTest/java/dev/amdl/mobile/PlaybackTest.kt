@@ -1,7 +1,14 @@
 package dev.amdl.mobile
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.net.Uri
+import android.view.KeyEvent
+import androidx.lifecycle.Lifecycle
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,10 +40,53 @@ class PlaybackTest {
     @Before fun openPlayer() {
         // Android 15 requires a foreground app to acquire audio focus.
         scenario = ActivityScenario.launch(MusicActivity::class.java)
-        scenario.onActivity { audio = it.playback }
+        audio = connectedPlayback()
+        main {
+            audio.clear()
+            // Instrumentation WAVs must not enter the persistent history.
+            audio.onPlayed = {}
+        }
+    }
+
+    private fun connectedPlayback(): Playback {
+        val deadline = SystemClock.elapsedRealtime() + 20000
+        do {
+            var value: Playback? = null
+            scenario.onActivity { value = it.playerService?.playback }
+            value?.let { return it }
+            SystemClock.sleep(80)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        error("Playback service did not bind")
+    }
+
+    private fun mediaController(title: String): MediaController {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val deadline = SystemClock.elapsedRealtime() + 15000
+        do {
+            for (entry in manager.activeNotifications) {
+                val n = entry.notification
+                if ((n.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0) continue
+                val token = n.extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION) ?: continue
+                val controller = MediaController(app, token)
+                val metadata = controller.metadata ?: continue
+                if (metadata.getString(MediaMetadata.METADATA_KEY_TITLE) == title) {
+                    assertEquals("Test", metadata.getString(MediaMetadata.METADATA_KEY_ARTIST))
+                    assertNotNull(n.contentIntent)
+                    return controller
+                }
+            }
+            SystemClock.sleep(100)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        error("No foreground media notification for $title")
+    }
+
+    private fun press(controller: MediaController, key: Int) {
+        controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+        controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_UP, key))
     }
 
     @After fun release() {
+        if (::audio.isInitialized) main { audio.clear() }
         if (::scenario.isInitialized) scenario.close()
         temporary.forEach { it.delete() }
     }
@@ -102,6 +152,36 @@ class PlaybackTest {
         await("wrap to second") { running && current == second && duration in 11.9f..12.1f }
         main { audio.clear() }
         assertTrue(main { audio.queue.isEmpty() && audio.current == null && !audio.running })
+    }
+
+    @Test fun notificationAndHeadsetControlTheSameBackgroundQueue() {
+        val first = wav("Session A", 90)
+        val second = wav("Session B", 90)
+        main { audio.play(listOf(first, second), 0) }
+        await("foreground") { running && position > .2f }
+        val controller = mediaController(first.title)
+        scenario.moveToState(Lifecycle.State.CREATED)
+        val before = main { audio.position }
+        await("continues in background") { running && position > before + .8f }
+        controller.transportControls.pause()
+        await("system pause") { !running && !buffering }
+        controller.transportControls.seekTo(7500)
+        await("system seek") { !running && position in 7.2f..7.8f }
+        controller.transportControls.play()
+        await("system play") { running && position > 7.8f }
+        press(controller, KeyEvent.KEYCODE_MEDIA_NEXT)
+        await("headset next") { running && current == second }
+        mediaController(second.title)
+        press(controller, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        await("headset previous") { running && current == first }
+        press(controller, KeyEvent.KEYCODE_HEADSETHOOK)
+        await("headset pause") { !running && !buffering }
+        press(controller, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        await("headset resume") { running }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        scenario.recreate()
+        assertSame(audio, connectedPlayback())
+        await("recreated UI shows active queue") { running && current == first && queue.size == 2 }
     }
 
     @Test fun unavailableSelectionDoesNotPlayAnotherTrack() {

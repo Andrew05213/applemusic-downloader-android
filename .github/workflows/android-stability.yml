@@ -1,7 +1,7 @@
-name: Android M4.2 offline stability
+name: Android M5 playback
 on:
   push:
-    branches: [codex/android-m4-account-ci]
+    branches: [codex/android-m4-account-ci, codex/android-m5-playback]
   workflow_dispatch:
 permissions:
   contents: read
@@ -102,7 +102,7 @@ jobs:
           done
           tail -60 "$RUNNER_TEMP/boot.log"
           exit 1
-      - name: Verify offline lifecycle, process isolation and local playback
+      - name: Verify playback, notification, headset, lock screen and account fallback
         timeout-minutes: 10
         run: python3 -u android/stability.py
       - name: Collect evidence

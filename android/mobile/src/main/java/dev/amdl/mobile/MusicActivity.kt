@@ -1,6 +1,10 @@
 package dev.amdl.mobile
 
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
 import android.os.Bundle
+import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -39,8 +43,30 @@ val navIcons = listOf(Icons.Rounded.Home, Icons.Rounded.Explore, Icons.Rounded.L
     Icons.Rounded.FileDownload, Icons.Rounded.Search)
 
 class MusicActivity : ComponentActivity() {
-    val playback by viewModels<Playback>()
-    val library by viewModels<Library>()
+    internal var playerService by mutableStateOf<PlaybackService?>(null)
+        private set
+    private var bindFailed by mutableStateOf(false)
+    private var bound = false
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            playerService = (binder as PlaybackService.LocalBinder).service
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            playerService = null
+        }
+
+        override fun onBindingDied(name: ComponentName) = connectPlayer()
+        override fun onNullBinding(name: ComponentName) { bindFailed = true }
+    }
+
+    private fun connectPlayer() {
+        if (bound) unbindService(connection)
+        playerService = null
+        val intent = Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL)
+        bound = bindService(intent, connection, BIND_AUTO_CREATE)
+        bindFailed = !bound
+    }
     val directory by viewModels<Directory>()
     val downloads by viewModels<Downloads>()
     private val account by viewModels<LiteAccountModel>()
@@ -50,8 +76,18 @@ class MusicActivity : ComponentActivity() {
         WrapperLiteRuntime.initialize(application)
         WrapperNative.attach(this)
         enableEdgeToEdge()
-        playback.onPlayed = library::played
+        connectPlayer()
         setContent {
+            val service = playerService
+            if (service == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (bindFailed) Button(onClick = ::connectPlayer) { Text("重新连接播放器") }
+                    else CircularProgressIndicator(color = rose)
+                }
+                return@setContent
+            }
+            val playback = service.playback
+            val library = service.library
             val systemDark = isSystemInDarkTheme()
             val prefs = remember { getSharedPreferences("appearance", MODE_PRIVATE) }
             var dark by remember { mutableStateOf(prefs.getBoolean("dark", systemDark)) }
@@ -79,9 +115,10 @@ class MusicActivity : ComponentActivity() {
         }
     }
 
-    override fun onStop() {
-        if (!isChangingConfigurations) playback.pause()
-        super.onStop()
+    override fun onDestroy() {
+        if (bound) unbindService(connection)
+        bound = false
+        super.onDestroy()
     }
 }
 
