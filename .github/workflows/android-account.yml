@@ -44,6 +44,19 @@ jobs:
             --tests 'dev.amdl.wrapper.lite.LiteAccountModelTest' \
             --tests 'dev.amdl.mobile.CloudLibraryTest' \
             --tests 'dev.amdl.mobile.DeveloperTokenServiceTest'
+      - name: Check account suites and summarize results
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          folder = Path("mobile/build/test-results/testDebugUnitTest")
+          for suite in ("wrapper.lite.LiteAccountModelTest", "mobile.CloudLibraryTest", "mobile.DeveloperTokenServiceTest"):
+              report = ElementTree.parse(folder / f"TEST-dev.amdl.{suite}.xml").getroot()
+              counts = {name: int(report.attrib[name]) for name in ("tests", "skipped", "errors", "failures")}
+              print(suite, counts)
+              if not counts["tests"] or counts["skipped"] or counts["errors"] or counts["failures"]:
+                  raise SystemExit(f"Incomplete test run for {suite}")
+          PY
       - name: Publish account test results
         if: always()
         uses: actions/upload-artifact@v6

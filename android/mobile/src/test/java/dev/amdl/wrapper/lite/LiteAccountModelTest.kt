@@ -152,6 +152,30 @@ class LiteAccountModelTest {
         assertFalse(model.canClear)
     }
 
+    @Test fun clearingAccountOwnerRevokesReadinessAndUnregistersLossObserver() = runTest {
+        attach()
+        advanceUntilIdle()
+        assertTrue(runtime.ready)
+        store.clear()
+        assertSignedOut()
+        val connection = WrapperLiteRuntime.Binding(CompletableDeferred())
+        runtime.binding = connection
+        connection.onBindingDied(null)
+        assertNull(model.error)
+    }
+
+    @Test fun revalidationWithoutServiceCannotKeepOldSession() = runTest {
+        cache()
+        attach()
+        advanceUntilIdle()
+        model.restore()
+        assertSignedOut()
+        advanceUntilIdle()
+        assertSignedOut()
+        assertTrue(model.canClear)
+        assertFalse(model.busy)
+    }
+
     @Test fun unavailableServiceCannotReportSuccessfulStart() = runTest {
         assertNotEquals(0, runtime.startEngine(0, "", "", "", ""))
         assertFalse(runtime.ready)

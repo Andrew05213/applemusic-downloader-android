@@ -239,7 +239,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
 
     private fun acceptSession(tokens: WrapperTokenSnapshot, storefront: String) {
         // The service can disappear while reading the cache or waiting for status.
-        if (!WrapperLiteRuntime.supported || WrapperLiteRuntime.baseUrl == null || cancelled && operation != 0L) {
+        if (!WrapperLiteRuntime.supported || WrapperLiteRuntime.baseUrl == null || (cancelled && operation != 0L)) {
             WrapperLiteRuntime.markAuthenticated(false)
             return
         }
@@ -473,9 +473,8 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     override fun onCleared() {
         removeLossObserver()
         cancel()
-        cancelRegion()
-        loading?.cancel()
-        loading = null
+        forget()
+        prompt = null
         WrapperLiteRuntime.onAnswerRejected = null
         super.onCleared()
     }
