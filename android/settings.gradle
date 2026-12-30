@@ -6,3 +6,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "AMDL"
 include ':app', ':mobile'
+// The offline M1 beta has its own manifest and sources; normal builds stay on M3.
+if (providers.gradleProperty('m1Preview').orNull == 'true') {
+    project(':mobile').projectDir = file('mobile-m1')
+}
