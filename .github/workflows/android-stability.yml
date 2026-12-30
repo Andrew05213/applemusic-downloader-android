@@ -1,7 +1,7 @@
-name: Android M5 playback
+name: Android M6 downloads and playback
 on:
   push:
-    branches: [codex/android-m4-account-ci, codex/android-m5-playback]
+    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads]
   workflow_dispatch:
 permissions:
   contents: read
@@ -102,7 +102,7 @@ jobs:
           done
           tail -60 "$RUNNER_TEMP/boot.log"
           exit 1
-      - name: Verify playback, notification, headset, lock screen and account fallback
+      - name: Verify downloads, playback, notification, headset, lock screen and account fallback
         timeout-minutes: 10
         run: python3 -u android/stability.py
       - name: Collect evidence

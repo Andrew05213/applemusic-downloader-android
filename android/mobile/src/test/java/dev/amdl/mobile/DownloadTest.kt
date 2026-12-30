@@ -15,6 +15,33 @@ class DownloadTest {
             "https://audio-ssl.mzstatic.com/sample")) assertNull(audioLink(s))
     }
 
+    @Test fun fragmentsDoNotCreateDuplicateTasks() {
+        assertEquals(audioLink("https://example.org/track.wav"), audioLink("https://example.org/track.wav#position"))
+        assertNotEquals(audioLink("https://example.org/track.wav?a"), audioLink("https://example.org/track.wav?b"))
+    }
+
+    @Test fun preserveStorageReserve() {
+        val reserve = 8L * 1024 * 1024
+        checkSpace(reserve + AUDIO_LIMIT, AUDIO_LIMIT)
+        assertThrows(TransferError::class.java) { checkSpace(reserve + AUDIO_LIMIT - 1, AUDIO_LIMIT) }
+        assertThrows(TransferError::class.java) { checkSpace(reserve - 1, -1) }
+    }
+
+    @Test fun retryOnlyTransientHttpResponses() {
+        val part = File.createTempFile("transfer", ".part")
+        try {
+            for (code in listOf(301, 400, 401, 403, 404, 408, 429, 500, 502, 503, 504)) {
+                val response = Response.Builder().request(Request.Builder().url("https://example.org").build())
+                    .protocol(Protocol.HTTP_1_1).code(code).message("test")
+                    .body("abc".toResponseBody("audio/mpeg".toMediaType())).build()
+                val error = assertThrows(TransferError::class.java) {
+                    response.use { saveAudio(it, part) { _, _ -> } }
+                }
+                assertEquals(code in setOf(408, 500, 502, 503, 504), error.retryable)
+            }
+        } finally { part.delete() }
+    }
+
     @Test fun refusePartialAndWebResponses() {
         val part = File.createTempFile("transfer",".part")
         try {

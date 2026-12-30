@@ -35,6 +35,9 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val browser = LocalUriHandler.current
     val dim = LocalContentColor.current.copy(alpha = .62f)
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), lib::importAudio)
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/*")) {
+        if (it != null) downloads.export(it) else downloads.exportId = null
+    }
     val offline = downloads.completed + lib.local
     val history = lib.history
     val charts = dir.charts.songs
@@ -72,7 +75,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             }
         }
         if (page == 3) {
-            item { DownloadPanel(downloads, audio, lib, pick, navigate) }
+            downloadPanel(downloads, audio, lib, pick, navigate) { export.launch(it) }
             return@LazyColumn
         }
         if (page < 2) {

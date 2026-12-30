@@ -1,4 +1,4 @@
-"""M5 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""M6 offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -114,6 +114,27 @@ def install_and_test_audio():
     passed("System notification and lock screen each displayed the track and toggled real playback")
 
 
+def check_downloads():
+    result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.DownloadQueueTest",
+                   "-e", "m6Seed", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=140)
+    (OUT / "downloads.txt").write_text(result)
+    print(result)
+    if not re.search(r"^OK \(4 tests\)$", result, re.MULTILINE):
+        raise RuntimeError("Download queue instrumentation failed; see downloads.txt")
+    passed("FIFO, deduplication, automatic and manual retry, cancellation, encrypted restore and storage")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("download-home", "下载", "资料库"), "下载")
+    queue = screen("downloads", "加入队列", "Summer", "服务器返回 HTTP 404", "重试", "移除")
+    if ".part" in shell("run-as", APP, "ls", "files/music"):
+        raise RuntimeError("Interrupted transfer left a partial file")
+    tap(queue, "移除")
+    screen("queue-empty", "加入队列", absent=("Summer", "重试", "移除"))
+    if "direct-queue" in shell("run-as", APP, "ls", "no_backup"):
+        raise RuntimeError("Queue snapshot remains after removal")
+    passed("Cold launch restores failed task, cleans partial file and removes task via UI")
+
+
 def seed_files():
     # Seed only this fresh install, after instrumentation has finished.
     shell("am", "force-stop", APP)
@@ -190,9 +211,10 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M5 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## M6 offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
+        check_downloads()
         seed_files()
         launch(cold=True)
         home = screen("cold", "热门歌曲", "资料库")

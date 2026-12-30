@@ -3,7 +3,7 @@
 <p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲、播放本地音乐和管理下载。支持后台播放、锁屏控制和逐字歌词，无需 Root、Termux 或电脑常驻。</p>
 
 <p align="center">
-  <a href="https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m5-playback"><img alt="Android Verify" src="https://img.shields.io/github/actions/workflow/status/Andrew05213/applemusic-downloader-android/android-stability.yml?branch=codex%2Fandroid-m5-playback&amp;style=flat-square&amp;label=Android%20Verify&amp;labelColor=2B3245"></a>
+  <a href="https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m6-downloads"><img alt="Android Verify" src="https://img.shields.io/github/actions/workflow/status/Andrew05213/applemusic-downloader-android/android-stability.yml?branch=codex%2Fandroid-m6-downloads&amp;style=flat-square&amp;label=Android%20Verify&amp;labelColor=2B3245"></a>
   <a href="#下载与安装"><img alt="Android 8.0 及以上" src="https://img.shields.io/badge/Android-8.0%2B-4B67B4?style=flat-square&amp;logo=android&amp;logoColor=white&amp;labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="许可证 Apache-2.0" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues"><img alt="问题反馈" src="https://img.shields.io/badge/%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88-GitHub%20Issues-4B67B4?style=flat-square&logo=github&logoColor=white&labelColor=2B3245"></a>
@@ -21,7 +21,7 @@
 | 版本 | 适用场景 | 获取方式 |
 | --- | --- | --- |
 | 开发预览版 | 浏览、试听、导入本地音乐和管理音频文件 | 见 [Android 客户端文档](android/README.md) |
-| 离线测试版 | 在模拟器上验证播放与系统媒体控件 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m5-playback) 中的 `offline-fixture` |
+| 离线测试版 | 在模拟器上验证播放与系统媒体控件 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m6-downloads) 中的 `offline-fixture` |
 
 离线测试包中的 `app.apk` 是测试应用，`tests.apk` 是自动化测试组件，`SHA256SUMS` 用于核对文件。测试包使用独立包名，不包含 Apple 专有库。无需登录即可体验本地播放。
 
@@ -53,7 +53,8 @@
 - **浏览与搜索**　在「主页」或「新发现」切换地区，在「搜索」中输入歌名、艺人，或粘贴 Apple Music 单曲、专辑链接。
 - **试听**　点标有「试听」的曲目播放官方片段。试听不会自动连播下一段，也不会保存为音频文件。
 - **资料库**　管理本地曲目、收藏和最近播放。只有实际开始播放的歌曲才会记入历史。
-- **直链下载**　在「下载」页粘贴有权保存的 HTTPS 音频直链，单文件最大 512 MiB。点「导出文件」保存到指定位置，卸载应用前请先导出需要保留的音乐。
+- **直链下载**　在「下载」页粘贴有权保存的 HTTPS 音频直链，点「加入队列」即可继续添加下一首。最多排队 50 个任务，单文件最大 512 MiB。网络中断后会自动重试，失败的任务也可以手动重试或移除。
+- **存储管理**　查看下载占用和剩余空间，按需导出或删除文件。卸载前请先导出需要保留的音乐。
 - **外观**　点击右上角的月亮或太阳切换深浅色模式，应用会记住选择。
 
 ## 参与开发
@@ -66,7 +67,7 @@ python3 fetch-auth.py
 gradle -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 ```
 
-[播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)独立验证账号状态和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
+[下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)独立验证账号状态和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
 
 欢迎通过 [GitHub Issues](https://github.com/Andrew05213/applemusic-downloader-android/issues) 反馈问题，加入交流 QQ 群（**1131277036**）讨论，或提交 Pull Request。反馈时请附应用版本、机型、Android 版本和复现步骤。请勿上传密码、验证码、令牌、会话文件或私人音乐。
 

@@ -1,0 +1,81 @@
+package dev.amdl.mobile
+
+import android.content.SharedPreferences
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+internal class DownloadFiles(val root: File, val prefs: SharedPreferences) {
+    var completed by mutableStateOf(emptyList<Song>())
+        private set
+    var sizes by mutableStateOf(emptyMap<String, Long>())
+        private set
+    var available by mutableLongStateOf(0L)
+        private set
+
+    suspend fun load() {
+        val tracks = withContext(Dispatchers.IO) {
+            check(root.isDirectory || root.mkdirs())
+            val files = checkNotNull(root.listFiles())
+            files.filter { it.name.endsWith(".part") && uuid(it.name.removeSuffix(".part")) }
+                .forEach { it.delete() }
+            files.filter { it.isFile && uuid(it.name) }.sortedByDescending { it.lastModified() }
+                .mapNotNull { file -> runCatching { inspect(file, file) to file.length() }.getOrNull() }
+        }
+        completed = tracks.map { it.first }
+        sizes = tracks.associate { it.first.id to it.second }
+        refreshSpace()
+    }
+
+    suspend fun refreshSpace() {
+        available = withContext(Dispatchers.IO) { root.usableSpace }
+    }
+
+    suspend fun added(song: Song) {
+        val size = withContext(Dispatchers.IO) { File(root, song.id.removePrefix("download:")).length() }
+        sizes = sizes + (song.id to size)
+        completed = listOf(song) + completed
+        refreshSpace()
+    }
+
+    suspend fun removed(song: Song) {
+        sizes = sizes - song.id
+        completed = completed.filterNot { it.id == song.id }
+        refreshSpace()
+    }
+
+    fun inspect(file: File, destination: File, fallbackTitle: String? = null,
+                        fallbackArtist: String? = null, fallbackArtwork: String? = null,
+                        fallbackLink: String? = null): Song {
+        val reader = MediaMetadataRetriever()
+        try {
+            reader.setDataSource(file.path)
+            val ms = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            require(ms > 0 && reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+                && reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes")
+            val title = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+                ?: fallbackTitle ?: prefs.getString(destination.name, null) ?: "下载的音乐"
+            val artist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+                ?: fallbackArtist ?: prefs.getString(destination.name + ":artist", null) ?: "未知艺人"
+            val artwork = fallbackArtwork ?: prefs.getString(destination.name + ":artwork", null)
+                ?.takeIf { it.startsWith("https://") }
+            val link = fallbackLink ?: prefs.getString(destination.name + ":link", null)
+                ?.takeIf { it.startsWith("https://music.apple.com/") }
+            val suffix = when (val mime = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)) {
+                "audio/mp4", "audio/x-m4a" -> "m4a"
+                "audio/mpeg" -> "mp3"
+                "audio/wav", "audio/x-wav" -> "wav"
+                else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            }
+            return Song("download:" + destination.name, title.take(150), artist.take(150), artwork,
+                Uri.fromFile(destination).toString(), (ms / 1000).toInt(), link, false, suffix)
+        } catch (_: Exception) {
+            throw TransferError("无法识别有效的音频文件，未保存")
+        } finally {
+            reader.release()
+        }
+    }
+}
