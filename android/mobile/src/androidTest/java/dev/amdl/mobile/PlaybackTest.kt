@@ -3,6 +3,7 @@ package dev.amdl.mobile
 import android.app.Application
 import android.net.Uri
 import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -10,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.FutureTask
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,7 +20,8 @@ import org.junit.runner.RunWith
 class PlaybackTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as Application
-    private val audio = main { Playback(app) }
+    private lateinit var scenario: ActivityScenario<MusicActivity>
+    private lateinit var audio: Playback
     private val temporary = mutableListOf<File>()
 
     private fun <T> main(block: () -> T): T {
@@ -27,8 +30,14 @@ class PlaybackTest {
         return task.get()
     }
 
+    @Before fun openPlayer() {
+        // Android 15 requires a foreground app to acquire audio focus.
+        scenario = ActivityScenario.launch(MusicActivity::class.java)
+        scenario.onActivity { audio = it.playback }
+    }
+
     @After fun release() {
-        main { audio.clear() }
+        if (::scenario.isInitialized) scenario.close()
         temporary.forEach { it.delete() }
     }
 

@@ -97,6 +97,7 @@ def install_and_test_audio():
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.PlaybackTest",
                    APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=150)
     (OUT / "playback.txt").write_text(result)
+    print(result)
     if not re.search(r"^OK \(2 tests\)$", result, re.MULTILINE):
         raise RuntimeError("Local playback instrumentation failed; see playback.txt")
     passed("Two Media3 tests including seek, pause, queue transitions and missing sources")

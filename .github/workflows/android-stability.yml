@@ -76,15 +76,16 @@ jobs:
       - name: Create fresh x86_64 emulator
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Recent images require a 7.2 GiB minimum even with a smaller AVD setting.
+          # These disposable test VMs only install APKs built by the fixture job.
+          sudo rm -rf -- /usr/local/lib/android/sdk/ndk /usr/share/dotnet
           image="system-images;android-$API;google_apis;x86_64"
           sdkmanager 'emulator' "$image"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n stability -k "$image" -p "$ANDROID_AVD_HOME/stability.avd"
-          config="$ANDROID_AVD_HOME/stability.avd/config.ini"
-          sed -i '/^disk.dataPartition.size/d' "$config"
-          echo 'disk.dataPartition.size=3G' >> "$config"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx stability
           df -h "$HOME"
+          test "$(df -Pm "$ANDROID_AVD_HOME" | awk 'NR==2 {print $4}')" -ge 9216
       - name: Boot emulator with KVM
         timeout-minutes: 5
         run: |
