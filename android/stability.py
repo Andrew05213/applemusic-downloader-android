@@ -44,7 +44,7 @@ def capture(name):
     (OUT / f"{name}.png").write_bytes(png)
 
 
-def screen(name, *required, absent=(), package=APP):
+def screen(name, *required, absent=()):
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
         try:
@@ -53,7 +53,7 @@ def screen(name, *required, absent=(), package=APP):
                 tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/stability.xml").stdout)
                 labels = {}
                 for node in tree.iter("node"):
-                    if node.get("package") != package:
+                    if node.get("package") != APP:
                         continue
                     for key in ("text", "content-desc"):
                         if label := node.get(key):
@@ -64,8 +64,6 @@ def screen(name, *required, absent=(), package=APP):
         except (subprocess.TimeoutExpired, ElementTree.ParseError):
             pass
         time.sleep(1)
-    if package == "com.android.systemui":
-        print("Last system labels:", list(labels) if "labels" in locals() else [])
     raise RuntimeError(f"{name}: expected {required}, forbidden {absent}")
 
 
@@ -99,12 +97,21 @@ def install_and_test_audio():
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
     shell("cmd", "package", "compile", "-m", "speed", "-f", APP, timeout=120)
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.PlaybackTest",
-                   APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=150)
+                   "-e", "m5SystemUi", "true",
+                   APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=240)
+    shots = ("notification", "notification-paused", "lockscreen", "lockscreen-paused")
+    for name in (*shots, "failure"):
+        png = adb("exec-out", "run-as", APP, "cat", f"files/ci-{name}.png", check=False).stdout
+        if png.startswith(b"\x89PNG"):
+            (OUT / f"system-{name}.png").write_bytes(png)
     (OUT / "playback.txt").write_text(result)
     print(result)
     if not re.search(r"^OK \(3 tests\)$", result, re.MULTILINE):
         raise RuntimeError("Local playback instrumentation failed; see playback.txt")
+    if not all((OUT / f"system-{name}.png").is_file() for name in shots):
+        raise RuntimeError("Missing SystemUI evidence")
     passed("Three Media3 tests including notification token, media keys, activity recreation, seek and queue")
+    passed("System notification and lock screen each displayed the track and toggled real playback")
 
 
 def seed_files():
@@ -159,29 +166,6 @@ def check_playback():
     ui = pid(APP)
     shell("input", "keyevent", "KEYCODE_HOME")
     time.sleep(2)
-    shell("cmd", "statusbar", "expand-notifications")
-    panel = screen("notification", "下载的音乐", "Pause", package="com.android.systemui")
-    tap(panel, "Pause")
-    paused = screen("notification-paused", "下载的音乐", "Play", package="com.android.systemui")
-    tap(paused, "Play")
-    screen("notification-resumed", "下载的音乐", "Pause", package="com.android.systemui")
-    shell("cmd", "statusbar", "collapse")
-    passed("Notification shade displays the current track and controls background playback")
-
-    shell("input", "keyevent", "KEYCODE_SLEEP")
-    time.sleep(3)
-    shell("input", "keyevent", "KEYCODE_WAKEUP")
-    time.sleep(2)
-    policy = shell("dumpsys", "window", "policy")
-    if not re.search(r"\b(showing|mShowingLockscreen|mKeyguardShowing)=true", policy):
-        raise RuntimeError("Emulator did not show the lock screen")
-    locked = screen("lockscreen", "下载的音乐", "Pause", package="com.android.systemui")
-    tap(locked, "Pause")
-    screen("locked-paused", "下载的音乐", "Play", package="com.android.systemui")
-    shell("input", "keyevent", "KEYCODE_MEDIA_PLAY")
-    screen("locked-resumed", "下载的音乐", "Pause", package="com.android.systemui")
-    passed("Lock screen displays media controls and responds to pause and media play")
-    shell("wm", "dismiss-keyguard")
     launch()
     screen("resumed", "播放队列", "暂停")
     if pid(APP) != ui:

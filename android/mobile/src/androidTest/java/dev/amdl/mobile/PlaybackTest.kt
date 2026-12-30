@@ -70,7 +70,7 @@ class PlaybackTest {
                 val controller = MediaController(app, token)
                 val metadata = controller.metadata ?: continue
                 if (metadata.getString(MediaMetadata.METADATA_KEY_TITLE) == title) {
-                    assertEquals("Test", metadata.getString(MediaMetadata.METADATA_KEY_ARTIST))
+                    assertEquals("AMDL", metadata.getString(MediaMetadata.METADATA_KEY_ARTIST))
                     assertNotNull(n.contentIntent)
                     return controller
                 }
@@ -103,7 +103,7 @@ class PlaybackTest {
         temporary.add(file)
         file.writeBytes(wav.array())
         // Deliberately wrong catalog length so a UI timer cannot pass this test.
-        return Song(id, id, "Test", null, Uri.fromFile(file).toString(), 999, null, false)
+        return Song(id, id, "AMDL", null, Uri.fromFile(file).toString(), 999, null, false)
     }
 
     private fun await(label: String, condition: Playback.() -> Boolean) {
@@ -155,8 +155,8 @@ class PlaybackTest {
     }
 
     @Test fun notificationAndHeadsetControlTheSameBackgroundQueue() {
-        val first = wav("Session A", 90)
-        val second = wav("Session B", 90)
+        val first = wav("夏至", 120)
+        val second = wav("夜航", 120)
         main { audio.play(listOf(first, second), 0) }
         await("foreground") { running && position > .2f }
         val controller = mediaController(first.title)
@@ -178,6 +178,11 @@ class PlaybackTest {
         await("headset pause") { !running && !buffering }
         press(controller, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         await("headset resume") { running }
+        if (InstrumentationRegistry.getArguments().getString("m5SystemUi") == "true") {
+            SystemMediaControls(instrumentation).verify(first.title) { expected ->
+                await("system playing=$expected") { running == expected && !buffering }
+            }
+        }
         scenario.moveToState(Lifecycle.State.RESUMED)
         scenario.recreate()
         assertSame(audio, connectedPlayback())
