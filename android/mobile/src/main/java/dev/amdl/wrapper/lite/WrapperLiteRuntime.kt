@@ -56,7 +56,16 @@ internal object WrapperLiteRuntime {
     private var activeAnswerRequestId = 0L
     var onAnswerRejected: (() -> Unit)? = null
 
-    private val replies = Messenger(object : Handler(Looper.getMainLooper()) {
+    // Service callbacks and account observers run on the main thread.
+    private val lossObservers = mutableSetOf<() -> Unit>()
+    fun observeLoss(observer: () -> Unit): () -> Unit {
+        lossObservers.add(observer)
+        return { lossObservers.remove(observer) }
+    }
+
+    private val replies by lazy { Messenger(ReplyHandler()) }
+
+    private class ReplyHandler : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
             val reqId = msg.data?.getLong("reqId", -1L) ?: -1L
             when (msg.what) {
@@ -133,7 +142,7 @@ internal object WrapperLiteRuntime {
                 }
             }
         }
-    })
+    }
 
     private fun failPendingLocked() {
         helloPending?.let { pending ->
@@ -172,13 +181,12 @@ internal object WrapperLiteRuntime {
                 connecting = null
                 pending.complete(false)
             }
-            failPendingLocked()
             probed = false
             supported = false
-            ready = false
-            baseUrl = null
-            capability = null
+            markAuthenticated(false)
+            failPendingLocked()
         }
+        lossObservers.toList().forEach { it() }
     }
 
     internal class Binding(val deferred: CompletableDeferred<Boolean>) : ServiceConnection {
@@ -371,7 +379,7 @@ internal object WrapperLiteRuntime {
 
     suspend fun startEngine(port: Int, capability: String, baseDir: String, caBundle: String,
                             dns: String): Int {
-        if (!connect()) return 0
+        if (!connect()) return 4
         val pending = Pending<Int>(requestIds.getAndIncrement())
         startPending = pending
         val sent = send(WrapperLiteIpc.CMD_START, pending.id) {
@@ -383,7 +391,7 @@ internal object WrapperLiteRuntime {
         }
         if (!sent) {
             if (startPending === pending) startPending = null
-            return 0
+            return 4
         }
         val code = withTimeoutOrNull(15_000) { pending.deferred.await() } ?: 4
         if (startPending === pending) startPending = null
@@ -397,6 +405,7 @@ internal object WrapperLiteRuntime {
     }
 
     suspend fun stopEngine(): Boolean {
+        markAuthenticated(false)
         if (service == null) return true
         val pending = Pending<Boolean>(requestIds.getAndIncrement())
         stopPending = pending
@@ -409,9 +418,6 @@ internal object WrapperLiteRuntime {
             if (stopPending === pending) stopPending = null
             result
         }
-        ready = false
-        baseUrl = null
-        capability = null
         return ok
     }
 
@@ -494,9 +500,7 @@ internal object WrapperLiteRuntime {
             failPendingLocked()
             probed = false
             supported = false
-            ready = false
-            baseUrl = null
-            capability = null
+            markAuthenticated(false)
         }
         if (connection != null) runCatching { app?.unbindService(connection) }
     }

@@ -1,6 +1,11 @@
 """Fetch only the pinned Wrapper interaction layer and Android account adapter."""
 import hashlib
 import os
+import socket
+import sys
+import time
+from http.client import IncompleteRead
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
@@ -33,12 +38,32 @@ def check_source_tree():
             raise SystemExit(f"Unexpected Wrapper source: {path}. Clean {OUT} and retry.")
 
 
+def download(name):
+    """Retry transient failures only. Never log URLs, bodies or headers."""
+    for attempt in range(4):
+        try:
+            with urlopen(BASE + name, timeout=30) as response:
+                return response.read(65537)
+        except HTTPError as exc:
+            exc.close()
+            if exc.code not in {408, 429, 500, 502, 503, 504} or attempt == 3:
+                raise
+            reason = f"HTTP {exc.code}"
+        except (URLError, TimeoutError, ConnectionError, IncompleteRead) as exc:
+            cause = exc.reason if isinstance(exc, URLError) else exc
+            if attempt == 3 or not isinstance(cause, (TimeoutError, ConnectionError, IncompleteRead, socket.gaierror)):
+                raise
+            reason = type(cause).__name__
+        delay = 2 ** attempt
+        print(f"{name}: {reason}, retry {attempt + 1}/3 in {delay}s", file=sys.stderr)
+        time.sleep(delay)
+
+
 def fetch(name, digest):
     target = OUT / name.removeprefix("lite/")
     if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == digest:
         return
-    with urlopen(BASE + name, timeout=30) as response:
-        data = response.read(65537)
+    data = download(name)
     if len(data) > 65536 or hashlib.sha256(data).hexdigest() != digest:
         raise SystemExit(f"Wrapper {name} did not match pinned SHA-256")
     target.parent.mkdir(parents=True, exist_ok=True)

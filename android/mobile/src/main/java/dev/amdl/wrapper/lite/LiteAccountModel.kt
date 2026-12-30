@@ -59,7 +59,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
             append("本机 Wrapper Lite 引擎未加载；")
             append(WrapperLiteRuntime.message ?: "需要包含合法 Apple 原生库的本机引擎构建")
         }
-    override val signedIn: Boolean get() = client != null
+    override val signedIn: Boolean get() = client != null && WrapperLiteRuntime.ready
 
     override var loadingRegion by mutableStateOf(false)
         private set
@@ -88,8 +88,19 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     override var songs by mutableStateOf(emptyList<CloudSong>())
         private set
 
+    private val removeLossObserver: () -> Unit
+
     init {
-        WrapperLiteRuntime.initialize(getApplication<Application>())
+        WrapperLiteRuntime.initialize(app)
+        removeLossObserver = WrapperLiteRuntime.observeLoss {
+            checked = false
+            if (client != null || busy) {
+                forget()
+                prompt = null
+                canClear = cachedSessionPresent()
+                error = "本机账号服务已断开，请重新打开账号页"
+            }
+        }
     }
 
     private data class Prepared(val caBundle: File, val dns: String)
@@ -148,6 +159,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
                     operation = 0
                     prompt = null
                     WrapperLiteRuntime.onAnswerRejected = null
+                    canClear = canClear || cachedSessionPresent()
                     busy = false
                 }
             }
@@ -163,22 +175,15 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
         forget()
         viewModelScope.launch {
             try {
-                if (!WrapperLiteRuntime.probe()) {
-                    canClear = cachedSessionPresent()
-                    return@launch
-                }
-                if (!cachedSessionPresent()) {
-                    canClear = false
-                    return@launch
-                }
+                if (!WrapperLiteRuntime.probe() || !cachedSessionPresent()) return@launch
                 val prepared = withContext(Dispatchers.IO) { prepareFiles() }
                 restoreSession(prepared)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 error = "无法恢复本机 Wrapper Lite 会话"
-                canClear = cachedSessionPresent()
             } finally {
+                canClear = signedIn || cachedSessionPresent()
                 prompt = null
                 busy = false
             }
@@ -208,11 +213,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
             error = "登录完成，但未能建立 Apple Music 会话"
             return
         }
-        WrapperLiteRuntime.markAuthenticated(true)
-        client = CloudLibrary(tokens.developer, tokens.user)
-        region = codeRegion
-        membership = Membership.Unknown
-        browse(CloudShelf.Playlists)
+        acceptSession(tokens, codeRegion)
     }
 
     private suspend fun restoreSession(prepared: Prepared) {
@@ -225,19 +226,31 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
         if (status == null) {
             runCatching { WrapperLiteRuntime.stopEngine() }
             forget()
-            canClear = cachedSessionPresent()
             return
         }
         val tokens = withContext(Dispatchers.IO) { readWrapperTokens(engineDir) }
         if (tokens == null) {
             runCatching { WrapperLiteRuntime.stopEngine() }
             error = "本机会话文件已损坏，请重新登录"
-            canClear = cachedSessionPresent()
+            return
+        }
+        acceptSession(tokens, status)
+    }
+
+    private fun acceptSession(tokens: WrapperTokenSnapshot, storefront: String) {
+        // The service can disappear while reading the cache or waiting for status.
+        if (!WrapperLiteRuntime.supported || WrapperLiteRuntime.baseUrl == null || cancelled && operation != 0L) {
+            WrapperLiteRuntime.markAuthenticated(false)
             return
         }
         WrapperLiteRuntime.markAuthenticated(true)
-        client = CloudLibrary(tokens.developer, tokens.user)
-        region = status
+        attachLibrary(CloudLibrary(tokens.developer, tokens.user), storefront)
+    }
+
+    internal fun attachLibrary(library: CloudLibrary, storefront: String?) {
+        check(WrapperLiteRuntime.ready)
+        client = library
+        region = storefront
         membership = Membership.Unknown
         canClear = true
         browse(CloudShelf.Playlists)
@@ -367,16 +380,25 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
                 val code = session.storefront()
                 ensureActive()
                 region = code
-            } catch (_: CloudLibrary.Failure) {
+            } catch (e: CloudLibrary.Failure) {
                 ensureActive()
-                regionFailed = true
+                if (!invalidateIfDenied(e)) regionFailed = true
             } finally {
                 if (isActive) loadingRegion = false
             }
         }
     }
 
+    private fun invalidateIfDenied(failure: CloudLibrary.Failure): Boolean {
+        if (failure.status != 401 && failure.status != 403) return false
+        forget()
+        canClear = cachedSessionPresent()
+        error = failure.message
+        return true
+    }
+
     private fun forget() {
+        WrapperLiteRuntime.markAuthenticated(false)
         cancelRegion()
         loading?.cancel()
         loading = null
@@ -409,11 +431,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
                 }
             } catch (e: CloudLibrary.Failure) {
                 ensureActive()
-                if (e.status == 401 || e.status == 403) {
-                    forget()
-                    canClear = true
-                }
-                error = e.message
+                if (!invalidateIfDenied(e)) error = e.message
             } finally {
                 if (isActive) fetching = false
             }
@@ -423,6 +441,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     override fun logout() {
         if (busy) return
         cancel()
+        forget()
         busy = true
         prompt = null
         error = null
@@ -439,7 +458,6 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
                         delay(250)
                     }
                 }
-                forget()
                 checked = true
                 canClear = !wiped
                 if (!wiped) error = "已退出当前会话，但未能清除本机引擎数据"
@@ -453,6 +471,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     }
 
     override fun onCleared() {
+        removeLossObserver()
         cancel()
         cancelRegion()
         loading?.cancel()

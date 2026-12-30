@@ -1,0 +1,53 @@
+name: Android account checks
+on:
+  push:
+    branches: [codex/android-m4-account-ci]
+  pull_request:
+    paths:
+      - 'android/mobile/**'
+      - 'android/*auth.py'
+      - '.github/workflows/android-account.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  account:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test dependency retry and integrity checks
+        run: python3 -m unittest -v test_fetch_auth
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Verify pinned account dependencies
+        run: |
+          python3 fetch-auth.py
+          cmp mobile/build/wrapper-auth/LICENSE mobile/src/main/assets/wrapper-LICENSE.txt
+      - name: Run JVM account regression tests
+        run: |
+          gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :mobile:testDebugUnitTest \
+            --tests 'dev.amdl.wrapper.lite.LiteAccountModelTest' \
+            --tests 'dev.amdl.mobile.CloudLibraryTest' \
+            --tests 'dev.amdl.mobile.DeveloperTokenServiceTest'
+      - name: Publish account test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: account-test-results
+          path: android/mobile/build/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: ignore
