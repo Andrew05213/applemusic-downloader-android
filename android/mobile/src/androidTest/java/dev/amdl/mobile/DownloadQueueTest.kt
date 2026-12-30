@@ -73,12 +73,13 @@ class DownloadQueueTest {
             }
         }) { q, snapshot ->
             main {
+                q.changeConcurrency(1)
                 q.enqueue("https://example.org/first.wav")
                 q.enqueue("https://example.org/first.wav#duplicate")
                 q.enqueue("https://example.org/second.wav?access=private-value")
                 q.enqueue("https://example.org/third.wav")
             }
-            await { q.activeId == null && q.files.completed.size == 2 && q.tasks.size == 1 }
+            await { q.runningCount == 0 && q.files.completed.size == 2 && q.tasks.size == 1 }
             assertEquals(listOf("first.wav", "first.wav", "second.wav", "third.wav"), calls)
             assertEquals(64088L, main { q.files.sizes.values.sum() })
             assertFalse(snapshot.readText(Charsets.ISO_8859_1).contains("private-value"))
@@ -86,7 +87,7 @@ class DownloadQueueTest {
             assertTrue(restored.failure.orEmpty().contains("404"))
             assertEquals("private-value", restored.url.queryParameter("access"))
             main { q.retry(restored.id) }
-            await { q.activeId == null && q.tasks.isEmpty() && q.files.completed.size == 3 }
+            await { q.runningCount == 0 && q.tasks.isEmpty() && q.files.completed.size == 3 }
             assertFalse(snapshot.exists())
             assertEquals("second.wav", calls.last())
             assertEquals(3, q.files.root.listFiles()!!.size)
@@ -105,6 +106,7 @@ class DownloadQueueTest {
             200
         }) { q, snapshot ->
             main {
+                q.changeConcurrency(1)
                 listOf("slow", "skip", "keep").forEach { q.enqueue("https://example.org/$it.wav") }
             }
             await { calls.isNotEmpty() && q.tasks.size == 3 }
@@ -112,10 +114,47 @@ class DownloadQueueTest {
                 q.remove(q.tasks[1].id)
                 q.remove(q.tasks.first().id)
             }
-            await { q.activeId == null && q.tasks.isEmpty() && q.files.completed.size == 1 }
+            await { q.runningCount == 0 && q.tasks.isEmpty() && q.files.completed.size == 1 }
             assertEquals(listOf("slow.wav", "keep.wav"), calls)
             assertFalse(snapshot.exists())
             assertEquals(32044L, q.files.root.listFiles()!!.single().length())
+        }
+    }
+
+    @Test fun boundedBatchPauseResumeAndIsolation() {
+        val calls = CopyOnWriteArrayList<String>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        exercise({ chain ->
+            calls.add(chain.request().url.pathSegments.last())
+            val until = SystemClock.elapsedRealtime() + 12000
+            while (!chain.call().isCanceled() && release.count > 0 && SystemClock.elapsedRealtime() < until)
+                SystemClock.sleep(20)
+            200
+        }) { q, snapshot ->
+            try {
+                main {
+                    assertEquals(3, q.concurrency)
+                    q.changeConcurrency(2)
+                    q.enqueue("https://example.org/unwanted.wav\nhttp://example.org/rejected.wav")
+                    assertTrue(q.message.contains("第 2 行"))
+                    q.enqueue(listOf("one", "two", "three", "one").joinToString("\n") { "https://example.org/$it.wav" })
+                }
+                await { calls.size == 2 && q.tasks.size == 3 }
+                assertEquals(setOf("one.wav", "two.wav"), calls.toSet())
+                val id = main { q.tasks.first().id }
+                main { q.pause(id) }
+                await { q.tasks.first().paused && calls.size == 3 && q.runningCount == 2 }
+                assertTrue(QueueStore(snapshot).read().first().paused)
+                assertEquals("three.wav", calls.last())
+                release.countDown()
+                await { q.runningCount == 0 && q.files.completed.size == 2 && q.tasks.singleOrNull()?.paused == true }
+                main { q.retry(id) }
+                await { q.runningCount == 0 && q.files.completed.size == 3 && q.tasks.isEmpty() }
+                assertEquals(2, calls.count { it == "one.wav" })
+                assertFalse(snapshot.exists())
+            } finally {
+                release.countDown()
+            }
         }
     }
 
@@ -126,9 +165,9 @@ class DownloadQueueTest {
         try {
             val root = File(folder, "music").apply { mkdirs() }
             val store = QueueStore(File(folder, "queue"))
-            val tasks = listOf("done", "pending", "failed").map {
+            val tasks = listOf("done", "pending", "failed", "paused").map {
                 DirectTask(UUID.randomUUID().toString(), audioLink("https://example.org/$it.wav")!!,
-                    if (it == "failed") "服务器返回 HTTP 404" else null)
+                    if (it == "failed") "服务器返回 HTTP 404" else null, paused = it == "paused")
             }
             store.write(tasks)
             File(root, tasks[0].id).writeBytes(wav)
@@ -141,9 +180,10 @@ class DownloadQueueTest {
                     .code(200).message("fixture").body(wav.toResponseBody("audio/wav".toMediaType())).build()
             }.build()
             val q = main { DownloadQueue(files, store, client, scope) }
-            await { q.ready && q.activeId == null && files.completed.size == 2 }
+            await { q.ready && q.runningCount == 0 && files.completed.size == 2 }
             assertEquals(listOf("pending.wav"), calls)
-            assertEquals(tasks[2].id, store.read().single().id)
+            assertEquals(tasks.drop(2).map { it.id }, store.read().map { it.id })
+            assertTrue(main { q.tasks.last().paused })
             assertEquals("untouched", unrelated.readText())
             assertEquals(3, root.listFiles()!!.size)
         } finally {

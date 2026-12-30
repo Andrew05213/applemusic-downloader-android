@@ -135,7 +135,10 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
     var compact by remember { mutableStateOf(false) }
     val song = audio.current
     BackHandler(open || page != 0) { if (open) expand(false) else page = 0 }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    val background = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxSize().background(background)) {
+        if (page == 3) Box(Modifier.fillMaxWidth().height(360.dp).background(
+            Brush.verticalGradient(listOf(rose.copy(if (dark) .16f else .09f), Color.Transparent))))
         key(page) {
             Browse(page, dir, lib, downloads, audio, theme, dark, { compact = it }, { page = it },
                 { accountOpen = true }) { items, index ->

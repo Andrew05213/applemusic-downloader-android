@@ -119,20 +119,31 @@ def check_downloads():
                    "-e", "m6Seed", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=140)
     (OUT / "downloads.txt").write_text(result)
     print(result)
-    if not re.search(r"^OK \(4 tests\)$", result, re.MULTILINE):
+    if not re.search(r"^OK \(5 tests\)$", result, re.MULTILINE):
         raise RuntimeError("Download queue instrumentation failed; see downloads.txt")
-    passed("FIFO, deduplication, automatic and manual retry, cancellation, encrypted restore and storage")
+    passed("Batch, parallel limit, pause/resume, deduplication, automatic and manual retry, cancellation, encrypted restore and storage")
     shell("am", "force-stop", APP)
     launch(cold=True)
     tap(screen("download-home", "下载", "资料库"), "下载")
     queue = screen("downloads", "加入队列", "Summer", "服务器返回 HTTP 404", "重试", "移除")
     if ".part" in shell("run-as", APP, "ls", "files/music"):
         raise RuntimeError("Interrupted transfer left a partial file")
-    tap(queue, "移除")
+    tap(queue, "并行 3")
+    tap(screen("parallel-menu", "2 路", "3 路（默认）"), "2 路")
+    tap(screen("parallel", "并行 2", "切换外观"), "切换外观")
+    time.sleep(1)
+    dark = screen("downloads-dark", "并行 2", "Summer", "移除")
+    tap(dark, "切换外观")
+    tap(screen("light", "移除", "并行 2"), "移除")
     screen("queue-empty", "加入队列", absent=("Summer", "重试", "移除"))
     if "direct-queue" in shell("run-as", APP, "ls", "no_backup"):
         raise RuntimeError("Queue snapshot remains after removal")
     passed("Cold launch restores failed task, cleans partial file and removes task via UI")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("download-restart", "下载", "资料库"), "下载")
+    screen("parallel-restored", "并行 2", "加入队列", absent=("Summer", "移除"))
+    passed("Parallel setting survives process restart, both themes render")
 
 
 def seed_files():
@@ -192,6 +203,14 @@ def check_playback():
     if pid(APP) != ui:
         raise RuntimeError("App was restarted instead of resumed")
     passed("UI reattaches to ongoing playback without restarting")
+    try:
+        shell("wm", "size", "1920x1280")
+        time.sleep(2)
+        screen("landscape", "播放队列", "暂停", "选择 LRC 歌词", "播放器音量")
+        passed("Wide player displays lyrics and controls side by side")
+    finally:
+        shell("wm", "size", "720x1560")
+        time.sleep(1)
 
     shell("am", "force-stop", APP)
     launch(cold=True)

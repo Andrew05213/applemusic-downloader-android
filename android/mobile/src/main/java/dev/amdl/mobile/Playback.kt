@@ -97,6 +97,14 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         player.play()
     }
 
+    var volume by mutableFloatStateOf(1f)
+        private set
+
+    fun adjustVolume(value: Float) {
+        volume = value.coerceIn(0f, 1f)
+        engine.volume = volume
+    }
+
     fun toggle() {
         if (queue.isEmpty()) return
         val player = engine

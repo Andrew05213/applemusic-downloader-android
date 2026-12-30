@@ -51,7 +51,7 @@ internal fun saveAudio(response: Response, temp: File, progress: (Long, Long) ->
                 if (n < 0) break
                 count += n
                 if (count > AUDIO_LIMIT) throw TransferError("音频超过 512 MiB")
-                if (length < 0 && count / 1048576 != (count - n) / 1048576)
+                if (count / 1048576 != (count - n) / 1048576)
                     checkSpace(directory.usableSpace, n.toLong())
                 output.write(buffer, 0, n)
                 val now = System.nanoTime()

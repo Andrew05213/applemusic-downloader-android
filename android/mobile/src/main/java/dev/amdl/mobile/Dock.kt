@@ -24,10 +24,12 @@ import androidx.compose.ui.semantics.semantics
 
 @Composable
 private fun Lens(dark: Boolean, modifier: Modifier, children: @Composable BoxScope.() -> Unit) {
-    val base = if (dark) Color(0xff202023) else Color.White
+    val base = if (dark) Color(0xff252528) else Color.White
     Box(modifier
         .shadow(12.dp, CircleShape, ambientColor = Color.Black.copy(.22f), spotColor = Color.Black.copy(.24f))
-        .clip(CircleShape).background(base.copy(.93f))) {
+        .clip(CircleShape).background(base.copy(.88f))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(if (dark) .23f else .92f),
+            Color.White.copy(.04f), Color.Black.copy(.07f))), CircleShape)) {
         Box(Modifier.matchParentSize()
             .background(Brush.verticalGradient(
                 0f to Color.White.copy(if (dark) .13f else .42f),
@@ -44,8 +46,8 @@ fun BoxScope.Dock(dark: Boolean, page: Int, compact: Boolean,
                   toggle: () -> Unit, next: () -> Unit) {
     val shrink by animateFloatAsState(if (compact) 1f else 0f, spring(.84f, 360f), label = "dock")
     val grid = Grid.current
-    val side = if (grid.wide) grid.margin else grid.margin - 4.dp + 5.dp * shrink
-    val height = if (grid.iconOnly) grid.nav else grid.nav - 6.dp * shrink
+    val side = if (grid.wide) grid.margin else grid.margin - 4.dp + 12.dp * shrink
+    val height = if (grid.iconOnly) grid.nav else grid.nav - 8.dp * shrink
     val surface = MaterialTheme.colorScheme.background
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
         .background(Brush.verticalGradient(listOf(Color.Transparent, surface.copy(.85f))))

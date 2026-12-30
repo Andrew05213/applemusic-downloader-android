@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 internal const val QUEUE_LIMIT = 50
 internal fun uuid(name: String) = runCatching { UUID.fromString(name).toString() == name }.getOrDefault(false)
 
-internal class DirectTask(val id: String, val url: HttpUrl, val failure: String? = null) {
+internal class DirectTask(val id: String, val url: HttpUrl, val failure: String? = null, val paused: Boolean = false) {
     val title = url.pathSegments.last().substringBeforeLast('.').take(100).ifBlank { "下载的音乐" }
 }
 
@@ -50,7 +50,7 @@ internal class QueueStore(file: File) {
             val id = row.getString("id")
             require(uuid(id))
             DirectTask(id, requireNotNull(audioLink(row.getString("url"))),
-                row.optString("failure").takeIf { it.isNotEmpty() })
+                row.optString("failure").takeIf { it.isNotEmpty() }, row.optBoolean("paused"))
         }
     }
 
@@ -62,7 +62,7 @@ internal class QueueStore(file: File) {
         }
         val rows = JSONArray()
         tasks.forEach {
-            rows.put(JSONObject().put("id", it.id).put("url", it.url.toString()).put("failure", it.failure))
+            rows.put(JSONObject().put("id", it.id).put("url", it.url.toString()).put("failure", it.failure).put("paused", it.paused))
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)

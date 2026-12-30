@@ -3,6 +3,10 @@ package dev.amdl.mobile
 import androidx.compose.foundation.lazy.*
 import androidx.compose.ui.text.style.TextOverflow
 import java.util.Locale
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -22,60 +26,106 @@ private fun bytesLabel(bytes: Long): String = when {
 }
 
 internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib: Library,
-    play: (List<Song>, Int) -> Unit, navigate: (Int) -> Unit, export: (String) -> Unit) {
+    play: (List<Song>, Int) -> Unit, catalog: (String) -> Unit, showAccount: () -> Unit, export: (String) -> Unit) {
     val queue = model.direct
     val files = queue.files
     val completed = files.completed
     item("input") {
         val focus = LocalFocusManager.current
         LaunchedEffect(queue) { files.refreshSpace() }
-        Column(Modifier.fillMaxWidth().padding(horizontal = Grid.current.margin)) {
-            if (queue.ready) Text("已下载 ${completed.size} 首 · ${bytesLabel(files.sizes.values.sum())}　可用 ${bytesLabel(files.available)}",
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-            Text("仅限有权保存的音频，每个文件最大 512 MiB。按顺序下载，卸载前请导出。", color = LocalContentColor.current.copy(.65f))
-            OutlinedTextField(model.address, { model.address = it.take(4096) },
-                Modifier.fillMaxWidth().padding(vertical = 10.dp), label = { Text("HTTPS 音频直链") }, singleLine = true)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button({ focus.clearFocus(); model.start() },
-                    enabled = model.ready && !model.wrapperBusy && model.address.isNotBlank()) { Text("加入队列") }
-                TextButton({ navigate(4) }) { Text("搜索 Apple Music") }
+        DownloadGroup {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Folder, null, tint = rose, modifier = Modifier.size(28.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text("已下载 ${completed.size} 首", fontWeight = FontWeight.SemiBold)
+                    Text("占用 ${bytesLabel(files.sizes.values.sum())} · 可用 ${bytesLabel(files.available)}",
+                        style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.62f))
+                }
+                ParallelMenu(queue)
             }
-            if (queue.message.isNotBlank()) Text(queue.message, color = MaterialTheme.colorScheme.error)
-            if (model.message.isNotBlank()) Text(model.message, Modifier.padding(vertical = 10.dp))
-            if (queue.tasks.isNotEmpty()) Text("下载队列 · ${queue.tasks.size}", Modifier.padding(top = 12.dp),
-                fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = LocalContentColor.current.copy(.08f))
+            val input = model.address.trim()
+            val share = remember(input) {
+                !input.contains('\n') && (input.startsWith("https://music.apple.com/", true) ||
+                    input.startsWith("music.apple.com/", true))
+            }
+            OutlinedTextField(model.address, { model.address = it }, Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp), maxLines = 4,
+                placeholder = { Text("粘贴分享链接或音频直链", style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = { Icon(Icons.Rounded.Link, null) },
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = LocalContentColor.current.copy(.12f)))
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (share) "查看 Apple Music 曲目与试听" else "有权保存的 HTTPS 音频\n每行一条，单曲 ≤ 512 MiB",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.62f))
+                Button({
+                    focus.clearFocus()
+                    if (share) catalog(input) else model.start()
+                }, enabled = share || (model.ready && !model.wrapperBusy && input.isNotEmpty()),
+                    colors = ButtonDefaults.buttonColors(contentColor = Color.White)) {
+                    Text(if (share) "查看曲目" else "加入队列")
+                }
+            }
+            if (queue.message.isNotBlank()) Text(queue.message, style = MaterialTheme.typography.bodySmall)
+            if (model.message.isNotBlank()) Text(model.message, Modifier.padding(top = 8.dp))
         }
+        if (queue.tasks.isNotEmpty()) DownloadHeading("下载队列 · ${queue.tasks.size}")
     }
     items(queue.tasks, key = { it.id }) { task ->
-        val active = queue.activeId == task.id
-        Row(Modifier.fillMaxWidth().padding(Grid.current.margin, 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(task.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                val status = when {
-                    task.failure != null -> task.failure
-                    !active -> "等待下载"
-                    queue.retryIn > 0 -> "下载中断，${queue.retryIn} 秒后重试"
-                    queue.total > 0 -> "${bytesLabel(queue.received)} / ${bytesLabel(queue.total)}"
-                    else -> "正在下载 · ${bytesLabel(queue.received)}"
+        val state = queue.progress(task.id)
+        DownloadGroup {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val error = task.failure != null
+                Icon(when {
+                    error -> Icons.Rounded.ErrorOutline
+                    task.paused -> Icons.Rounded.Pause
+                    state == null -> Icons.Rounded.Schedule
+                    else -> Icons.Rounded.ArrowDownward
+                }, null, tint = if (error) MaterialTheme.colorScheme.error else rose,
+                    modifier = Modifier.size(36.dp).background(rose.copy(.09f), CircleShape).padding(7.dp))
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(task.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                    val status = when {
+                        task.failure != null -> task.failure
+                        task.paused -> "已暂停"
+                        state == null -> "等待下载"
+                        state.retryIn > 0 -> "中断，${state.retryIn} 秒后重试"
+                        else -> buildString {
+                            append(bytesLabel(state.received))
+                            if (state.total > 0) append(" / ${bytesLabel(state.total)}")
+                            if (state.speed > 0) append(" · ${bytesLabel(state.speed)}/s")
+                        }
+                    }
+                    Text(status, style = MaterialTheme.typography.bodySmall,
+                        color = if (error) MaterialTheme.colorScheme.error else LocalContentColor.current.copy(.65f))
                 }
-                Text(status, style = MaterialTheme.typography.bodySmall,
-                    color = if (task.failure == null) LocalContentColor.current.copy(.65f) else MaterialTheme.colorScheme.error)
-                if (active && task.failure == null && queue.retryIn == 0) {
-                    if (queue.total > 0) LinearProgressIndicator(progress = {
-                        (queue.received.toFloat() / queue.total).coerceIn(0f, 1f)
-                    }, modifier = Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
+                if (error || task.paused) TextButton({ queue.retry(task.id) }, enabled = !model.wrapperBusy) {
+                    Text(if (error) "重试" else "继续")
+                } else Action(Icons.Rounded.Pause, "暂停下载", 22, rose) { queue.pause(task.id) }
+                if (state != null && !task.paused) Action(Icons.Rounded.Close, "取消下载", 22) { queue.remove(task.id) }
+                else TextButton({ queue.remove(task.id) }) { Text("移除") }
             }
-            if (task.failure != null) TextButton({ queue.retry(task.id) }, enabled = !model.wrapperBusy) { Text("重试") }
-            TextButton({ queue.remove(task.id) }) { Text(if (active) "取消下载" else "移除") }
+            if (state != null && !task.paused && task.failure == null && state.retryIn == 0) {
+                val bar = Modifier.fillMaxWidth().padding(top = 10.dp)
+                if (state.total > 0) LinearProgressIndicator(progress = {
+                    (state.received.toFloat() / state.total).coerceIn(0f, 1f)
+                }, modifier = bar)
+                else LinearProgressIndicator(bar)
+            }
         }
     }
     item("other") {
         val focus = LocalFocusManager.current
         val wrapperReady = WrapperLiteRuntime.ready
-        Column(Modifier.fillMaxWidth().padding(horizontal = Grid.current.margin)) {
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        if (!wrapperReady && !model.wrapperBusy) {
+            DownloadGroup {
+                Row(Modifier.fillMaxWidth().clickable { showAccount() }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AccountCircle, null, tint = rose)
+                    Text("Apple Music 账号", Modifier.weight(1f).padding(horizontal = 12.dp))
+                    Icon(Icons.Rounded.ChevronRight, "查看账号", tint = LocalContentColor.current.copy(.5f))
+                }
+            }
+        } else DownloadGroup {
             if (model.wrapperBusy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("已接收 ${bytesLabel(model.received)}")
@@ -93,11 +143,11 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                 Button({ focus.clearFocus(); model.startWrapperById() },
                     enabled = model.ready && wrapperReady && !model.busy && model.wrapperId.isNotBlank()) { Text("下载整曲") }
             }
-            if (completed.isNotEmpty()) Text("已下载", Modifier.padding(vertical = 14.dp), fontSize = 20.sp)
         }
+        if (completed.isNotEmpty()) DownloadHeading("已下载")
     }
     itemsIndexed(completed, key = { _, song -> song.id }) { index, song ->
-        Box(Modifier.padding(horizontal = Grid.current.margin)) {
+        DownloadGroup {
             var confirm by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth().clickable { play(completed, index) }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -121,6 +171,37 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                     }
                     confirm = false
                 }) { Text("删除") } }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
+        }
+    }
+}
+
+@Composable
+private fun DownloadHeading(text: String) {
+    Text(text, Modifier.padding(Grid.current.margin, 12.dp, Grid.current.margin, 4.dp),
+        fontSize = Grid.current.sectionSize, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun DownloadGroup(content: @Composable ColumnScope.() -> Unit) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    Column(Modifier.fillMaxWidth().padding(Grid.current.margin, 5.dp)
+        .background(if (dark) Color(0xff232325) else Color.White, RoundedCornerShape(22.dp))
+        .padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+}
+
+@Composable
+private fun ParallelMenu(queue: DownloadQueue) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true }) {
+            Text("并行 ${queue.concurrency}")
+            Icon(Icons.Rounded.ExpandMore, "并行下载数", Modifier.size(18.dp))
+        }
+        DropdownMenu(open, { open = false }) {
+            for (count in 1..8) DropdownMenuItem(
+                text = { Text(if (count == 3) "3 路（默认）" else "$count 路") },
+                trailingIcon = { if (queue.concurrency == count) Icon(Icons.Rounded.Check, null, tint = rose) },
+                onClick = { queue.changeConcurrency(count); open = false })
         }
     }
 }

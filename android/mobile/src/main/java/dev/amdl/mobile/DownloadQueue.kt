@@ -14,6 +14,20 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
+internal class TransferProgress {
+    var received by mutableLongStateOf(0L)
+    var total by mutableLongStateOf(-1L)
+    var speed by mutableLongStateOf(0L)
+    var retryIn by mutableIntStateOf(0)
+    var call: Call? = null
+    var job: Job? = null
+
+    fun stop() {
+        call?.cancel()
+        job?.cancel()
+    }
+}
+
 // One queue per app process. All transitions run on Main, and disk changes precede UI acknowledgement.
 internal class DownloadQueue(
     val files: DownloadFiles,
@@ -38,19 +52,24 @@ internal class DownloadQueue(
         private set
     var message by mutableStateOf("")
         private set
-    var activeId by mutableStateOf<String?>(null)
+    var concurrency by mutableIntStateOf(files.prefs.getInt("parallelism", 3).coerceIn(1, 8))
         private set
-    var received by mutableLongStateOf(0L)
-        private set
-    var total by mutableLongStateOf(-1L)
-        private set
-    var retryIn by mutableIntStateOf(0)
-        private set
-    val hasPending get() = tasks.any { it.failure == null }
-
+    private val running = mutableStateMapOf<String, TransferProgress>()
+    val runningCount get() = running.size
+    val hasPending get() = running.isNotEmpty() || tasks.any { it.failure == null && !it.paused }
+    fun progress(id: String) = running[id]
     private val serial = Mutex()
-    private var worker: Job? = null
-    private var call: Call? = null
+
+    fun changeConcurrency(value: Int) {
+        require(value in 1..8)
+        scope.launch {
+            serial.withLock {
+                concurrency = value
+                files.prefs.edit().putInt("parallelism", value).apply()
+                pump()
+            }
+        }
+    }
 
     init {
         scope.launch {
@@ -96,18 +115,25 @@ internal class DownloadQueue(
 
     fun enqueue(input: String, accepted: () -> Unit = {}) {
         if (!ready) return
-        val url = audioLink(input)
-        if (url == null) {
-            message = "请输入有效的 HTTPS 音频直链，不支持网页、Apple Music 或带账号密码的链接"
+        val lines = input.lineSequence().map(String::trim).filter { it.isNotEmpty() }.toList()
+        if (lines.size !in 1..QUEUE_LIMIT) {
+            message = "每次可添加 1 至 $QUEUE_LIMIT 条链接"
             return
         }
+        val links = lines.mapIndexed { index, line ->
+            audioLink(line) ?: run {
+                message = "第 ${index + 1} 行不是可保存的 HTTPS 音频直链，请检查后重新提交"
+                return
+            }
+        }.distinct()
         scope.launch {
             serial.withLock {
+                val fresh = links.filterNot { url -> tasks.any { it.url == url } }
                 when {
-                    tasks.any { it.url == url } -> message = "链接已在队列中，失败的任务可直接重试"
-                    tasks.size >= QUEUE_LIMIT -> message = "队列已满，最多 $QUEUE_LIMIT 个任务"
-                    save(tasks + DirectTask(UUID.randomUUID().toString(), url)) -> {
-                        message = ""
+                    fresh.isEmpty() -> message = "链接已在队列中，失败的任务可直接重试"
+                    tasks.size + fresh.size > QUEUE_LIMIT -> message = "队列还可添加 ${QUEUE_LIMIT - tasks.size} 个任务"
+                    save(tasks + fresh.map { DirectTask(UUID.randomUUID().toString(), it) }) -> {
+                        message = if (fresh.size < lines.size) "已跳过 ${lines.size - fresh.size} 条重复链接" else ""
                         accepted()
                         pump()
                     }
@@ -116,10 +142,23 @@ internal class DownloadQueue(
         }
     }
 
+    fun pause(id: String) {
+        scope.launch {
+            serial.withLock {
+                val task = tasks.find { it.id == id && !it.paused && it.failure == null } ?: return@withLock
+                if (save(tasks.map { if (it === task) DirectTask(id, task.url, paused = true) else it })) {
+                    running[id]?.stop()
+                    message = ""
+                    pump()
+                }
+            }
+        }
+    }
+
     fun retry(id: String) {
         scope.launch {
             serial.withLock {
-                val task = tasks.find { it.id == id && it.failure != null } ?: return@withLock
+                val task = tasks.find { it.id == id && (it.failure != null || it.paused) } ?: return@withLock
                 if (save(tasks - task + DirectTask(id, task.url))) {
                     message = ""
                     pump()
@@ -132,27 +171,28 @@ internal class DownloadQueue(
         scope.launch {
             serial.withLock {
                 if (tasks.none { it.id == id } || !save(tasks.filterNot { it.id == id })) return@withLock
-                if (activeId == id) {
-                    call?.cancel()
-                    worker?.cancel()
-                }
+                running[id]?.stop()
                 message = ""
             }
         }
     }
 
     private fun pump() {
-        if (worker != null) return
-        val task = tasks.firstOrNull { it.failure == null } ?: return
-        activeId = task.id
-        received = 0L
-        total = -1L
-        retryIn = 0
-        worker = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        for (task in tasks) {
+            if (running.size >= concurrency) break
+            if (task.paused || task.failure != null || task.id in running) continue
+            start(task)
+        }
+    }
+
+    private fun start(task: DirectTask) {
+        val state = TransferProgress()
+        running[task.id] = state
+        state.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val target = File(files.root, task.id)
             val part = File(files.root, task.id + ".part")
             try {
-                val song = transfer(task, part, target)
+                val song = transfer(task, part, target, state)
                 serial.withLock {
                     if (task !in tasks) return@withLock
                     withContext(Dispatchers.IO) {
@@ -174,32 +214,46 @@ internal class DownloadQueue(
                     if (!save(failed)) tasks = failed
                 }
             } finally {
-                call = null
+                state.call = null
                 withContext(NonCancellable) {
                     withContext(Dispatchers.IO) { part.delete() }
                     files.refreshSpace()
                 }
-                worker = null
-                activeId = null
-                if (scope.isActive) pump()
+                running.remove(task.id)
+                if (scope.isActive) scope.launch { serial.withLock { pump() } }
             }
         }
     }
 
-    private suspend fun transfer(task: DirectTask, part: File, target: File): Song {
+    private suspend fun transfer(task: DirectTask, part: File, target: File, state: TransferProgress): Song {
         val request = Request.Builder().url(task.url).build()
         for (attempt in 0..2) {
-            received = 0
-            total = -1
+            state.received = 0
+            state.total = -1
+            state.speed = 0
             val current = client.newCall(request)
-            call = current
+            state.call = current
             try {
                 return withContext(Dispatchers.IO) {
+                    var sampleTime = System.nanoTime()
+                    var sampleBytes = 0L
                     current.execute().use { response ->
                         saveAudio(response, part) { n, length ->
                             if (current.isCanceled()) throw IOException()
+                            val now = System.nanoTime()
+                            val elapsed = now - sampleTime
+                            val rate = if (elapsed >= 400_000_000L) {
+                                val bytesPerSecond = ((n - sampleBytes) * 1_000_000_000L) / elapsed
+                                sampleTime = now
+                                sampleBytes = n
+                                bytesPerSecond
+                            } else null
                             scope.launch {
-                                if (call === current) { received = n; total = length }
+                                if (state.call === current) {
+                                    state.received = n
+                                    state.total = length
+                                    if (rate != null) state.speed = rate
+                                }
                             }
                         }
                     }
@@ -208,12 +262,12 @@ internal class DownloadQueue(
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
                 if (attempt == 2 || e is SSLException || (e is TransferError && !e.retryable)) throw e
-                call = null
+                state.call = null
                 withContext(Dispatchers.IO) { part.delete() }
-                retryIn = if (attempt == 0) 2 else 5
-                while (retryIn > 0) {
+                state.retryIn = if (attempt == 0) 2 else 5
+                while (state.retryIn > 0) {
                     delay(1000)
-                    retryIn--
+                    state.retryIn--
                 }
             }
         }
