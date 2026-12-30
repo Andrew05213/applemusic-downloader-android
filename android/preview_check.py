@@ -161,7 +161,8 @@ def exercise(d, phase, apk):
         search = d.shot("search", "歌曲或艺人")
         d.tap(search, "主页")
         d.shot("before-scroll", "最近播放")
-        d.adb("shell", "input", "swipe", "350", "840", "350", "560", "180")
+        # Match the base preview: drag in the list margin, outside the clickable carousel.
+        d.adb("shell", "input", "swipe", "18", "1020", "18", "530", "550")
         d.shot("scrolled", "为你推荐")
         d.adb("shell", "am", "force-stop", PKG)
         launch()
