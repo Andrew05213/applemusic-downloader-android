@@ -8,8 +8,14 @@ are part of this beta.
 
 ## Install
 
-Download the **AMDL-M1** artifact from this branch’s Android M1 workflow.
-Extract it, verify the APK against the included SHA256SUMS, and install the debug
+Download the **AMDL-M1** artifact from the **Android M1** workflow
+(`android-m1-preview.yml`). For a local build, run
+`gradle -Pm1Preview=true :mobile:assembleDebug` in `android/`; the APK is
+in `mobile-m1/build/outputs/apk/debug/`. Without this flag,
+`:mobile` builds M3, not the offline beta. Both use the same app ID, so use
+a separate device or emulator if you already have M3 installed.
+
+Extract the CI artifact, verify the APK against SHA256SUMS, and install the debug
 APK on Android 8.0 (API 26) or newer. App ID: `dev.amdl.mobile.preview`.
 A previous preview built by a different CI runner may have a different debug
 certificate. Android will reject an in-place update in that case. If you want

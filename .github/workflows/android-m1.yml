@@ -1,36 +1,18 @@
-name: Android M1
+name: Android M3
 on:
   push:
-    branches: [codex/android-m1-ui, 'beta/m1-*']
+    branches: [codex/android-m1-ui]
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   preview:
     runs-on: ubuntu-24.04
-    env:
-      ANDROID_AVD_HOME: /home/runner/.android/avd
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - name: Test bounded preview diagnostics (offline)
-        run: python3 -m unittest discover -s android -p 'test_preview_check.py'
-      - name: Reuse previous branch build for capture-only changes
-        id: previous
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if git diff --quiet HEAD^ HEAD -- android/mobile android/gradle.properties android/settings.gradle; then
-            previous=$(gh run list --branch codex/android-m1-ui --commit "$(git rev-parse HEAD^)" -w android-m1.yml --json databaseId --jq '.[0].databaseId // empty' || true)
-            if [[ -n "$previous" ]] && gh run download "$previous" -n AMDL-M1 -D android; then
-              (cd android && sha256sum -c SHA256SUMS)
-              echo "reuse=true" >> "$GITHUB_OUTPUT"
-            fi
-          fi
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -42,30 +24,58 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - name: Assemble mobile preview
-        if: steps.previous.outputs.reuse != 'true'
+      - name: Assemble mobile and verify pinned account sources
         working-directory: android
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :mobile:assembleDebug
-          cp mobile/build/outputs/apk/debug/mobile-debug.apk AMDL-M1.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-M1.apk
-          sha256sum AMDL-M1.apk > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+          python3 fetch-auth.py
+          cmp mobile/build/wrapper-auth/LICENSE mobile/src/main/assets/wrapper-LICENSE.txt
+          gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :mobile:testDebugUnitTest :mobile:assembleDebug :mobile:assembleDebugAndroidTest
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk AMDL-M3.apk
+          cp mobile/build/outputs/apk/androidTest/debug/mobile-debug-androidTest.apk AMDL-tests.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-M3.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 AMDL-M3.apk
+          for abi in arm64-v8a x86_64; do
+            so="$RUNNER_TEMP/account-$abi.so"
+            unzip -p AMDL-M3.apk "lib/$abi/libamdl_account.so" > "$so"
+            readelf -lW "$so" | awk '$1=="LOAD" {print $NF}' > "$so.align"
+            test -s "$so.align"
+            while read -r alignment; do
+              test "$((alignment))" -ge 16384
+            done < "$so.align"
+            nm -D --defined-only "$so" | grep -F 'Java_dev_amdl_wrapper_AccountProvider_bind'
+          done
+          sha256sum AMDL-M3.apk AMDL-tests.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v6
         with:
-          name: AMDL-M1
+          name: AMDL-M3
           path: |
-            android/AMDL-M1.apk
+            android/AMDL-M3.apk
+            android/AMDL-tests.apk
             android/SHA256SUMS
+      - name: Assemble isolated account test fixture
+        working-directory: android
+        run: |
+          gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
+          mkdir -p fixture
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk fixture/AMDL-fixture.apk
+          cp mobile/build/outputs/apk/androidTest/debug/mobile-debug-androidTest.apk fixture/AMDL-fixture-tests.apk
+          cd fixture
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify AMDL-fixture.apk
+          sha256sum AMDL-fixture.apk AMDL-fixture-tests.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: AMDL-M3-fixture
+          retention-days: 1
+          path: android/fixture/
   screenshots:
-    name: screenshot-${{ matrix.phase }}
+    needs: preview
     strategy:
       fail-fast: false
       matrix:
-        phase: [navigation, layout]
-    needs: preview
+        suite: [playback, layout, account]
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 18
     env:
       ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
@@ -77,10 +87,18 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
-          name: AMDL-M1
+          name: ${{ matrix.suite == 'account' && 'AMDL-M3-fixture' || 'AMDL-M3' }}
           path: android
+      - name: Verify selected APKs
+        working-directory: android
+        run: sha256sum -c SHA256SUMS
+      - uses: actions/download-artifact@v7
+        if: matrix.suite == 'account'
+        with:
+          name: AMDL-M3
+          path: android/preview
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
@@ -105,7 +123,7 @@ jobs:
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check
           adb start-server
-          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
           pid=$!
           for n in {1..60}; do
             if ! kill -0 "$pid"; then break; fi
@@ -114,15 +132,22 @@ jobs:
           done
           tail -80 "$RUNNER_TEMP/boot.log"
           exit 1
-      - name: Exercise preview and capture device screens
-        timeout-minutes: 6
-        run: bash android/preview.sh "${{ matrix.phase }}"
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Exercise ${{ matrix.suite }} suite
+        timeout-minutes: 9
+        run: bash android/preview.sh ${{ matrix.suite }}
+      - name: Diagnose emulator failure
+        if: failure() && matrix.suite != 'account'
+        run: |
+          df -h "$HOME"
+          free -m
+          tail -40 "$RUNNER_TEMP/boot.log" || true
+          timeout 10 adb devices || true
+      - uses: actions/upload-artifact@v6
+        if: always() && matrix.suite != 'account'
         with:
-          name: screenshots-${{ matrix.phase }}
+          name: screenshots-${{ matrix.suite }}
           path: screens/
           if-no-files-found: warn
       - name: Stop emulator
         if: always()
-        run: timeout 8s adb -s emulator-5554 emu kill || true
+        run: timeout 10 adb emu kill || true

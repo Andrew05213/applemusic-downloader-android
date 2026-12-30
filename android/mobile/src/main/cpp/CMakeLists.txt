@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.22.1)
+set(ANDROID_STL c++_static)
+set(ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES ON)
+project(amdl_account LANGUAGES CXX)
+
+set(WRAPPER_AUTH "${CMAKE_CURRENT_SOURCE_DIR}/../../../build/wrapper-auth")
+if(NOT EXISTS "${WRAPPER_AUTH}/auth_interaction.cpp")
+    message(FATAL_ERROR "Run python3 android/fetch-auth.py before the Android build")
+endif()
+
+add_library(amdl_account SHARED account.cpp "${WRAPPER_AUTH}/auth_interaction.cpp")
+target_compile_features(amdl_account PRIVATE cxx_std_17)
+target_include_directories(amdl_account PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${WRAPPER_AUTH}")
+
+set(AMDL_ACCOUNT_PROVIDER "" CACHE FILEPATH "Optional local account provider implementation")
+if(AMDL_ACCOUNT_PROVIDER)
+    if(NOT IS_ABSOLUTE "${AMDL_ACCOUNT_PROVIDER}" OR NOT EXISTS "${AMDL_ACCOUNT_PROVIDER}" OR IS_DIRECTORY "${AMDL_ACCOUNT_PROVIDER}")
+        message(FATAL_ERROR "AMDL_ACCOUNT_PROVIDER must be the absolute path to a provider source file")
+    endif()
+    target_sources(amdl_account PRIVATE "${AMDL_ACCOUNT_PROVIDER}")
+    target_compile_definitions(amdl_account PRIVATE AMDL_ACCOUNT_PROVIDER=1)
+endif()
