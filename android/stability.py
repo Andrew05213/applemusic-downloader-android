@@ -96,6 +96,7 @@ def install_and_test_audio():
     for apk in ("app", "tests"):
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
     shell("cmd", "package", "compile", "-m", "speed", "-f", APP, timeout=120)
+    check_output()
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.PlaybackTest",
                    "-e", "m5SystemUi", "true",
                    APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=240)
@@ -200,6 +201,9 @@ def check_output():
         if not data.startswith(b"fLaC") or len(data) < 1000:
             raise RuntimeError("Missing or invalid FLAC export")
     passed("System folder grant, persisted preferences, auto export and duplicate name handling")
+    # Reset only the disposable fixture so playback and queue checks still start from a fresh install.
+    if shell("pm", "clear", APP) != "Success":
+        raise RuntimeError("Could not reset isolated fixture")
 
 
 def seed_files():
@@ -290,7 +294,6 @@ def main():
     try:
         install_and_test_audio()
         check_downloads()
-        check_output()
         seed_files()
         launch(cold=True)
         home = screen("cold", "热门歌曲", "资料库")

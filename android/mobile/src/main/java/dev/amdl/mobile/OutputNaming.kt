@@ -26,7 +26,7 @@ internal object OutputNaming {
         "album_artist", "composer", "genre")
     private val aliases = mapOf("SongName" to "title", "TrackNumber" to "tracknum",
         "DiscNumber" to "disk", "Codec" to "codec", "SongNumer" to "tracknum")
-    private val token = Regex("""\{([a-zA-Z_]+)(?::(0?[1-9])d)?}""")
+    private val token = Regex("""\{([a-zA-Z_]+)(?::(0?[1-9])d)?\}""")
     private val forbidden = Regex("""[\\/<>:"|?*\p{Cntrl}\p{Cf}]""")
     private val extension = Regex("""(?i)\.(aac|flac|m4a|mp3|opus|ogg|wav|alac|mp4|aiff)$""")
     private val reserved = Regex("""(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$""")

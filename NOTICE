@@ -11,6 +11,7 @@
 | `patches/lite-*.patch` | Andrew05213/applemusic-downloader-native | Apache-2.0 |
 | `patches/shim.cpp` | 本次移植新增 | Apache-2.0 |
 | `reports/` | 本次移植的实测记录 | Apache-2.0 |
+| FFmpegKit Audio 8.1.9（Android 动态库，含 FFmpeg 与 LAME 等音频组件） | [Maven Central](https://central.sonatype.com/artifact/dev.ffmpegkit-maintained/ffmpeg-kit-audio/8.1.9) · [上游源码与构建脚本](https://github.com/ffmpegkit-maintained/ffmpeg) | [LGPL-3.0](android/mobile/src/main/assets/ffmpeg-kit-LICENSE.txt)，各依赖保留各自许可证 |
 | 运行时所需的 Apple 原生库 | Apple Music（专有） | **不随本仓库分发** |
 
 ## 重要声明

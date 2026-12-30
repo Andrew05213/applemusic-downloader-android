@@ -117,7 +117,8 @@ class PlaybackTest {
         } while (SystemClock.elapsedRealtime() < deadline)
         fail(main {
             "$label: index=${audio.index} position=${audio.position}/${audio.duration} " +
-                "playing=${audio.running} buffering=${audio.buffering}"
+                "playing=${audio.running} buffering=${audio.buffering} " +
+                "ready=${audio.engine.playWhenReady} state=${audio.engine.playbackState} suppression=${audio.engine.playbackSuppressionReason}"
         })
     }
 
