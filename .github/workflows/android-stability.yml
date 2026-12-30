@@ -1,0 +1,117 @@
+name: Android M4.2 offline stability
+on:
+  push:
+    branches: [codex/android-m4-account-ci]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
+          log-accepted-android-sdk-licenses: false
+      - name: Assemble isolated fixture and instrumentation APKs
+        working-directory: android
+        run: |
+          python3 fetch-auth.py
+          cmp mobile/build/wrapper-auth/LICENSE mobile/src/main/assets/wrapper-LICENSE.txt
+          gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process \
+            -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
+          mkdir -p fixture
+          cp mobile/build/outputs/apk/debug/mobile-debug.apk fixture/app.apk
+          cp mobile/build/outputs/apk/androidTest/debug/mobile-debug-androidTest.apk fixture/tests.apk
+          cd fixture
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app.apk
+          unzip -Z1 app.apk > entries
+          grep -Fx 'lib/x86_64/libamdl_account.so' entries
+          if grep -E '^lib/[^/]+/libamdl_(lite|bridge)\.so$' entries; then exit 1; fi
+          sha256sum app.apk tests.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: offline-fixture
+          retention-days: 1
+          path: |
+            android/fixture/*.apk
+            android/fixture/SHA256SUMS
+          if-no-files-found: error
+
+  stability:
+    needs: fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+      API: ${{ matrix.api }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: offline-fixture
+          path: fixture
+      - run: cd fixture && sha256sum -c SHA256SUMS
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Create fresh x86_64 emulator
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          image="system-images;android-$API;google_apis;x86_64"
+          sdkmanager 'emulator' "$image"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n stability -k "$image" -p "$ANDROID_AVD_HOME/stability.avd"
+          config="$ANDROID_AVD_HOME/stability.avd/config.ini"
+          sed -i '/^disk.dataPartition.size/d' "$config"
+          echo 'disk.dataPartition.size=3G' >> "$config"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx stability
+          df -h "$HOME"
+      - name: Boot emulator with KVM
+        timeout-minutes: 5
+        run: |
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd stability -no-window -no-audio -no-snapshot \
+            -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
+          pid=$!
+          for n in {1..70}; do
+            if ! kill -0 "$pid"; then break; fi
+            if [[ "$(timeout 3 adb -e shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then exit 0; fi
+            sleep 3
+          done
+          tail -60 "$RUNNER_TEMP/boot.log"
+          exit 1
+      - name: Verify offline lifecycle, process isolation and local playback
+        timeout-minutes: 10
+        run: python3 -u android/stability.py
+      - name: Collect evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: stability-api-${{ matrix.api }}
+          retention-days: 7
+          path: evidence/
+          if-no-files-found: warn
+      - name: Stop emulator
+        if: always()
+        run: timeout 10 adb -e emu kill || true
