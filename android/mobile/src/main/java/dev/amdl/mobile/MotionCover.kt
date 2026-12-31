@@ -190,6 +190,9 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
             player.prepare()
             onDispose { state.rendered = false; player.release() }
         }
-        SideEffect { player.playWhenReady = playing && !state.paused }
+        // Read the snapshot during composition so a cover-only pause invalidates
+        // this scope even when the audio state and video source do not change.
+        val shouldPlay = playing && !state.paused
+        SideEffect { player.playWhenReady = shouldPlay }
     }
 }
