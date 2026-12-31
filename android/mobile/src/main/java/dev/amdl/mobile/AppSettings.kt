@@ -39,7 +39,8 @@ internal data class Appearance(
     val compactDock: Boolean = true,
     val lyricSize: LyricSize = LyricSize.NORMAL,
     val lyricBlur: Boolean = true,
-    val looseLines: Boolean = false
+    val looseLines: Boolean = false,
+    val motion: Boolean = true
 ) {
     companion object {
         fun read(prefs: SharedPreferences) = Appearance(
@@ -48,7 +49,8 @@ internal data class Appearance(
             prefs.getBoolean("compactDock", true),
             LyricSize.entries.find { it.name == prefs.getString("lyricSize", null) } ?: LyricSize.NORMAL,
             prefs.getBoolean("lyricBlur", true),
-            prefs.getBoolean("looseLines", false)
+            prefs.getBoolean("looseLines", false),
+            prefs.getBoolean("motion", true)
         )
     }
 }
@@ -77,7 +79,8 @@ internal class AppSettings(app: Application) : AndroidViewModel(app) {
         appearance = value
         prefs.edit().remove("dark").putString("theme", value.theme.name)
             .putBoolean("compactDock", value.compactDock).putString("lyricSize", value.lyricSize.name)
-            .putBoolean("lyricBlur", value.lyricBlur).putBoolean("looseLines", value.looseLines).apply()
+            .putBoolean("lyricBlur", value.lyricBlur).putBoolean("looseLines", value.looseLines)
+            .putBoolean("motion", value.motion).apply()
     }
 
     fun checkUpdates() {

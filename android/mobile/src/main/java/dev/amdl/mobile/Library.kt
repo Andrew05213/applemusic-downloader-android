@@ -84,6 +84,7 @@ class Library(private val app: Application) : AndroidViewModel(app) {
                 // Release only references deliberately removed from our own list. Never delete a file.
                 if (before.local.size > after.local.size) withContext(Dispatchers.IO) {
                     before.local.filterNot { old -> after.local.any { it.id == old.id } }.forEach {
+                        MotionArtwork.file(app, it.id).delete()
                         runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(it.source!!), READ) }
                     }
                 }

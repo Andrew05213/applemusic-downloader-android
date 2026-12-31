@@ -50,6 +50,7 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
     val grid = Grid.current
     var lyrics by rememberSaveable { mutableStateOf(false) }
     var queue by rememberSaveable { mutableStateOf(false) }
+    val motion = rememberMotion(song, grid.wide || !lyrics && !queue)
     val shift = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val threshold = with(LocalDensity.current) { 86.dp.toPx() }
@@ -94,6 +95,7 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                         Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(.46f), tint = Color.White.copy(.89f))
                     }
                 }
+                if (track.id == song.id) MotionVideo(motion, playing)
             }
         }
         CompositionLocalProvider(LocalContentColor provides Color.White) {
@@ -123,7 +125,10 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                                 tween(380), label = "cover")
                             Crossfade(song, Modifier.aspectRatio(1f).scale(scale)
                                 .shadow(22.dp, RoundedCornerShape(grid.coverRadius)), tween(440), label = "record") {
-                                Cover(it, Modifier.fillMaxSize(), grid.coverRadius)
+                                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(grid.coverRadius))) {
+                                    Cover(it, Modifier.fillMaxSize(), grid.coverRadius)
+                                    if (it.id == song.id) MotionVideo(motion, playing)
+                                }
                             }
                         }
                     }
@@ -137,6 +142,7 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                             overflow = TextOverflow.Ellipsis)
                         Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (tight) 14.sp else 17.sp, color = Color.White.copy(.72f))
                     }
+                    MotionMenu(motion)
                     Action(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         "收藏", 26, click = like)
                 }
@@ -201,7 +207,10 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                             if (grid.height > 520.dp) {
                                 panel(Modifier.weight(1f).fillMaxWidth(), 0)
                             } else {
-                                Cover(song, Modifier.weight(1f).aspectRatio(1f), 12.dp)
+                                Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
+                                    Cover(song, Modifier.fillMaxSize(), 12.dp)
+                                    MotionVideo(motion, playing)
+                                }
                             }
                             controls()
                         }

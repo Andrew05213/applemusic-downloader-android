@@ -186,6 +186,9 @@ private fun Preferences(model: AppSettings, directory: Directory, queue: Downloa
         Choice(Icons.Rounded.Contrast, "外观", ThemeMode.entries, style.theme, { it.label }) {
             model.change(style.copy(theme = it))
         }
+        SettingRow(Icons.Rounded.MotionPhotosOn, "自动播放动态封面",
+            "跟随系统动画设置，在线封面仅用非计费网络",
+            { model.change(style.copy(motion = !style.motion)) }, style.motion)
         SettingRow(Icons.Rounded.ViewAgenda, "滚动时收起底栏",
             click = { model.change(style.copy(compactDock = !style.compactDock)) }, checked = style.compactDock)
     }

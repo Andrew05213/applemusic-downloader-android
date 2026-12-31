@@ -35,6 +35,9 @@ internal fun OutputPreferences(exports: AudioExports) {
     val current = exports.settings
     var quality by rememberSaveable { mutableStateOf(current.quality) }
     var pattern by rememberSaveable { mutableStateOf(current.pattern) }
+    var folder by rememberSaveable { mutableStateOf(current.folder) }
+    var conflict by rememberSaveable { mutableStateOf(current.conflict) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
     var tree by rememberSaveable { mutableStateOf(current.tree) }
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
@@ -42,61 +45,112 @@ internal fun OutputPreferences(exports: AudioExports) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) { tree = it.toString(); error = "" }
     }
-    val draft = OutputSettings(quality, pattern.trim(), tree)
+    val draft = OutputSettings(quality, pattern.trim(), tree, folder.trim(), conflict)
     val valid = OutputNaming.valid(draft.pattern)
+    val folderValid = OutputNaming.validFolder(folder)
     AlertDialog(onDismissRequest = { if (!saving) open = false }, title = { Text("下载偏好") },
         containerColor = MaterialTheme.colorScheme.background,
         text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("默认音质", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Text(quality.label, color = rose)
-                        Icon(Icons.Rounded.ExpandMore, null)
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!advanced, { advanced = false }, { Text("音质与保存") })
+                    FilterChip(advanced, { advanced = true }, { Text("文件夹与重名") })
+                }
+                key(advanced) {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (advanced) {
+                            var policies by remember { mutableStateOf(false) }
+                            Box {
+                                Row(Modifier.fillMaxWidth().clickable { policies = true }.heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text("已有文件", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Text(conflict.label, color = rose)
+                                    Icon(Icons.Rounded.ExpandMore, null)
+                                }
+                                DropdownMenu(policies, { policies = false }) {
+                                    for (policy in ConflictPolicy.entries) DropdownMenuItem(text = { Text(policy.label) },
+                                        trailingIcon = { if (policy == conflict) Icon(Icons.Rounded.Check, null, tint = rose) },
+                                        onClick = { conflict = policy; policies = false })
+                                }
+                            }
+                            Text(when (conflict) {
+                                ConflictPolicy.NUMBER -> "保留两份，在新文件名后添加 (2)、(3)…"
+                                ConflictPolicy.SKIP -> "保留已有文件，并标记本次导出已跳过。"
+                                ConflictPolicy.REPORT -> "保留已有文件，在已下载列表中提示同名冲突。"
+                                ConflictPolicy.REPLACE -> "将替换同名音频。目录不支持安全替换时停止导出。"
+                            }, color = if (conflict == ConflictPolicy.REPLACE) MaterialTheme.colorScheme.error
+                                else LocalContentColor.current, style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider()
+                            OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(),
+                                label = { Text("文件夹名称模板") }, placeholder = { Text("留空直接保存到所选目录") },
+                                singleLine = true, isError = !folderValid, shape = RoundedCornerShape(14.dp))
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (field in OutputNaming.folderFields) AssistChip({ folder += "{$field}" }, { Text("{$field}") })
+                            }
+                            Text(when {
+                                !folderValid -> "仅支持单层名称，最多 256 字节。请检查字段和路径符号。"
+                                !valid -> "请先检查文件名模板"
+                                else -> "示例  " + OutputNaming.preview(draft)
+                            }, style = MaterialTheme.typography.bodySmall, color = if (folderValid && valid)
+                                LocalContentColor.current else MaterialTheme.colorScheme.error)
+                            Text("仅对已授权的保存目录生效。留空不建子文件夹，{id} 使用本机下载编号。已有文件不会随模板移动。",
+                                style = MaterialTheme.typography.bodySmall)
+                            if (tree == null) TextButton({ advanced = false }) { Text("前往选择保存目录") }
+                        } else {
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text("默认音质", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Text(quality.label, color = rose)
+                                    Icon(Icons.Rounded.ExpandMore, null)
+                                }
+                                DropdownMenu(menu, { menu = false }) {
+                                    for (q in AudioQuality.entries) DropdownMenuItem(text = { Text(q.label) },
+                                        trailingIcon = { if (quality == q) Icon(Icons.Rounded.Check, null, tint = rose) },
+                                        onClick = { quality = q; menu = false })
+                                }
+                            }
+                            if (quality != AudioQuality.SOURCE) Text(when (quality) {
+                                AudioQuality.ALAC, AudioQuality.FLAC -> "需要 16 或 24 位无损音源，保留原采样率和声道。"
+                                else -> "有损转换不会提升原始音质。"
+                            }, style = MaterialTheme.typography.bodySmall)
+                            HorizontalDivider()
+                            OutlinedTextField(pattern, { pattern = it }, Modifier.fillMaxWidth(),
+                                label = { Text("文件名模板") }, singleLine = true, isError = !valid, shape = RoundedCornerShape(14.dp))
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (field in OutputNaming.fields) AssistChip({ pattern += "{$field}" }, { Text("{$field}") })
+                            }
+                            Text(if (valid) "示例  " + OutputNaming.preview(draft.copy(folder = ""))
+                                else "请检查字段和长度，不要填写路径或扩展名。", style = MaterialTheme.typography.bodySmall,
+                                color = if (valid) LocalContentColor.current else MaterialTheme.colorScheme.error)
+                            HorizontalDivider()
+                            Text("保存目录", fontWeight = FontWeight.SemiBold)
+                            Text(when (tree) {
+                                null -> "应用内，导出时选择位置"
+                                current.tree -> exports.directoryName
+                                else -> Uri.parse(tree).lastPathSegment?.substringAfter(':') ?: "已选择文件夹"
+                            }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row {
+                                TextButton({ picker.launch(tree?.let(Uri::parse) ?: android.provider.DocumentsContract.buildDocumentUri(
+                                    "com.android.externalstorage.documents", "primary:Download")) }) { Text("选择文件夹") }
+                                if (tree != null) TextButton({ tree = null }) { Text("改为应用内") }
+                            }
+                            Text("适用于新完成的直链任务和手动导出。保留原文件，选择文件夹后自动另存副本。",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton({
+                            folder = ""
+                            conflict = ConflictPolicy.NUMBER
+                            quality = AudioQuality.SOURCE
+                            pattern = DEFAULT_PATTERN
+                            tree = null
+                            error = ""
+                        }, enabled = !saving) { Text("恢复默认") }
+                        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                     }
-                    DropdownMenu(menu, { menu = false }) {
-                        for (q in AudioQuality.entries) DropdownMenuItem(text = { Text(q.label) },
-                            trailingIcon = { if (quality == q) Icon(Icons.Rounded.Check, null, tint = rose) },
-                            onClick = { quality = q; menu = false })
-                    }
                 }
-                if (quality != AudioQuality.SOURCE) Text(when (quality) {
-                    AudioQuality.ALAC, AudioQuality.FLAC -> "需要 16 或 24 位无损音源，保留原采样率和声道。"
-                    else -> "有损转换不会提升原始音质。"
-                }, style = MaterialTheme.typography.bodySmall)
-                HorizontalDivider()
-                OutlinedTextField(pattern, { pattern = it }, Modifier.fillMaxWidth(),
-                    label = { Text("文件名模板") }, singleLine = true, isError = !valid, shape = RoundedCornerShape(14.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (field in OutputNaming.fields) AssistChip({ pattern += "{$field}" }, { Text("{$field}") })
-                }
-                Text(if (valid) "示例  " + OutputNaming.preview(draft)
-                    else "请检查字段和长度，不要填写路径或扩展名。", style = MaterialTheme.typography.bodySmall,
-                    color = if (valid) LocalContentColor.current else MaterialTheme.colorScheme.error)
-                HorizontalDivider()
-                Text("保存目录", fontWeight = FontWeight.SemiBold)
-                Text(when (tree) {
-                    null -> "应用内，导出时选择位置"
-                    current.tree -> exports.directoryName
-                    else -> Uri.parse(tree).lastPathSegment?.substringAfter(':') ?: "已选择文件夹"
-                }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row {
-                    TextButton({ picker.launch(tree?.let(Uri::parse) ?: android.provider.DocumentsContract.buildDocumentUri(
-                        "com.android.externalstorage.documents", "primary:Download")) }) { Text("选择文件夹") }
-                    if (tree != null) TextButton({ tree = null }) { Text("改为应用内") }
-                }
-                Text("适用于新完成的直链任务和手动导出。保留原文件，选择文件夹后自动另存副本。",
-                    style = MaterialTheme.typography.bodySmall)
-                TextButton({
-                    quality = AudioQuality.SOURCE
-                    pattern = DEFAULT_PATTERN
-                    tree = null
-                    error = ""
-                }, enabled = !saving) { Text("恢复默认") }
-                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = { TextButton({ open = false }, enabled = !saving) { Text("取消") } },
@@ -113,6 +167,6 @@ internal fun OutputPreferences(exports: AudioExports) {
                         error = "保存失败，请重新选择可写的文件夹"
                     } finally { saving = false }
                 }
-            }, enabled = valid && !saving) { Text(if (saving) "正在保存…" else "保存设置") }
+            }, enabled = valid && folderValid && !saving) { Text(if (saving) "正在保存…" else "保存设置") }
         })
 }

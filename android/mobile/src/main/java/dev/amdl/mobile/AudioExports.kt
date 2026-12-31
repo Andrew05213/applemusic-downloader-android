@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 
-internal data class ExportFile(val file: File, val name: String, val mime: String)
+internal data class ExportFile(val file: File, val name: String, val mime: String, val folder: String = "")
 internal data class ExportResult(val text: String, val failed: Boolean = false)
 
 internal class AudioExports(private val root: File, private val prefs: SharedPreferences,
@@ -25,7 +25,8 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
     private val grant = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     var settings by mutableStateOf(OutputSettings(AudioQuality.from(prefs.getString("quality", null)),
         prefs.getString("pattern", null)?.takeIf(OutputNaming::valid) ?: DEFAULT_PATTERN,
-        prefs.getString("tree", null)))
+        prefs.getString("tree", null), prefs.getString("folderPattern", null)?.takeIf(OutputNaming::validFolder).orEmpty(),
+        ConflictPolicy.from(prefs.getString("conflict", null))))
         private set
     var directoryName by mutableStateOf(prefs.getString("directory", null) ?: "应用内")
         private set
@@ -34,7 +35,7 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
     val sizes = mutableStateMapOf<String, Long>()
 
     suspend fun configure(next: OutputSettings) {
-        require(OutputNaming.valid(next.pattern))
+        require(OutputNaming.valid(next.pattern) && OutputNaming.validFolder(next.folder))
         serial.withLock {
             val old = settings.tree
             val name = withContext(Dispatchers.IO) {
@@ -51,6 +52,7 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
                     title
                 }
                 check(prefs.edit().putString("quality", next.quality.name).putString("pattern", next.pattern)
+                    .putString("folderPattern", next.folder).putString("conflict", next.conflict.name)
                     .putString("tree", next.tree).putString("directory", label).commit())
                 if (old != null && old != next.tree) runCatching {
                     resolver.releasePersistableUriPermission(Uri.parse(old), grant)
@@ -130,13 +132,14 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
         val codec = quality.codec.ifEmpty { info?.codec ?: ext }
         val fields = tags(source, song, codec) + info?.tags.orEmpty().filterKeys { it != "codec" }
         val name = OutputNaming.render(choice.pattern, fields, ext)
+        val subfolder = OutputNaming.folder(choice.folder, fields + ("id" to id))
         val mime = when (ext) {
             "m4a" -> "audio/mp4"
             "flac" -> "audio/flac"
             "mp3" -> "audio/mpeg"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "audio/*"
         }
-        if (quality == AudioQuality.SOURCE) return ExportFile(source, name, mime)
+        if (quality == AudioQuality.SOURCE) return ExportFile(source, name, mime, subfolder)
         if (!cached.exists() || prefs.getString("format:$id", null) != quality.name) {
             check(folder.isDirectory || folder.mkdirs())
             val temp = File(folder, "$id.part")
@@ -147,34 +150,7 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
             } finally { temp.delete() }
         }
         prefs.edit().putString("format:$id", quality.name).putString("output:$id", name).apply()
-        return ExportFile(cached, name, mime)
-    }
-
-    private fun saveToTree(tree: Uri, output: ExportFile): String {
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val names = hashSetOf<String>()
-        val ids = hashSetOf<String>()
-        val columns = arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_DOCUMENT_ID)
-        resolver.query(children, columns, null, null, null)?.use {
-            while (it.moveToNext()) {
-                names.add(it.getString(0).lowercase())
-                ids.add(it.getString(1))
-            }
-        } ?: throw IOException()
-        var name = output.name
-        var index = 2
-        while (name.lowercase() in names) {
-            name = output.name.substringBeforeLast('.') + " (" + index++ + ")." + output.name.substringAfterLast('.')
-        }
-        val uri = DocumentsContract.createDocument(resolver, parent(tree), output.mime, name) ?: throw IOException()
-        check(DocumentsContract.getDocumentId(uri) !in ids)
-        try {
-            copy(output, uri)
-        } catch (e: Exception) {
-            runCatching { DocumentsContract.deleteDocument(resolver, uri) }
-            throw e
-        }
-        return name
+        return ExportFile(cached, name, mime, subfolder)
     }
 
     private fun copy(output: ExportFile, uri: Uri) {
@@ -201,8 +177,9 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
                     results[song.id] = ExportResult(output.name)
                 }
                 if (choice.tree != null) {
-                    val name = withContext(Dispatchers.IO) { saveToTree(Uri.parse(choice.tree), output) }
-                    results[song.id] = ExportResult("已导出 · $name")
+                    results[song.id] = withContext(Dispatchers.IO) {
+                        ExportTree(resolver, Uri.parse(choice.tree)).save(output, choice.conflict, ::copy)
+                    }
                 } else if (manual) picker(output)
             }
         } catch (e: CancellationException) {

@@ -1,4 +1,4 @@
-"""M7 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""M8 offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -202,7 +202,13 @@ def check_output():
         data = adb("exec-out", f"cat '/sdcard/Download/AMDL-Exports/{filename}'").stdout
         if not data.startswith(b"fLaC") or len(data) < 1000:
             raise RuntimeError("Missing or invalid FLAC export")
-    passed("System folder grant, persisted preferences, auto export and duplicate name handling")
+    files = shell("ls", "'/sdcard/Download/AMDL-Exports/AMDL - FLAC'").splitlines()
+    if files != ["AMDL - Summer.flac"]:
+        raise RuntimeError(f"Unexpected nested exports or temporary files: {files}")
+    nested = adb("exec-out", "cat '/sdcard/Download/AMDL-Exports/AMDL - FLAC/AMDL - Summer.flac'").stdout
+    if not nested.startswith(b"fLaC") or len(nested) < 1000:
+        raise RuntimeError("Missing replaced FLAC")
+    passed("System grant, folder template, persisted conflict policies, numbering, skip, report, short write and replacement")
     # Reset only the disposable fixture so playback and queue checks still start from a fresh install.
     if shell("pm", "clear", APP) != "Success":
         raise RuntimeError("Could not reset isolated fixture")
@@ -309,9 +315,13 @@ def check_settings():
     tap(screen("settings-japan", "日本", "并行下载数"), "并行下载数")
     tap(screen("settings-parallel", "4 路"), "4 路")
     tap(screen("settings-parallel-changed", "并行 4", "下载偏好"), "下载偏好")
-    tap(screen("settings-output", "保存设置", "取消"), "取消")
+    tap(screen("settings-output", "保存设置", "文件夹与重名"), "文件夹与重名")
+    tap(screen("folder-options", "已有文件", "文件夹名称模板", "{artist}"), "{artist}")
+    tap(screen("folder-preview", "自动编号", "已有文件"), "已有文件")
+    tap(screen("conflicts", "覆盖", "跳过", "报告冲突"), "报告冲突")
+    tap(screen("conflict-report", "报告冲突", "取消"), "取消")
     passed("Settings return from account, change theme and region, and open download preferences")
-    screen("settings-dismissed", "滚动时收起底栏", absent=("保存设置",))
+    screen("settings-dismissed", "自动播放动态封面", "滚动时收起底栏", absent=("保存设置",))
     scroll_settings_to_bottom()
     tap(screen("settings-lyrics", "歌词字号", "宽松行距", "模糊远处歌词"), "歌词字号")
     tap(screen("size-menu", "大号", "小号"), "大号")
@@ -352,6 +362,29 @@ def check_settings():
     passed("Cold restart retains settings, download controls share state, wide layout navigates back and history clearing preserves downloads")
 
 
+def check_motion():
+    shell("am", "force-stop", APP)
+    result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.MotionArtworkTest",
+                   APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=90)
+    (OUT / "artwork.txt").write_text(result)
+    print(result)
+    if not re.search(r"^OK \(1 test\)$", result, re.MULTILINE):
+        raise RuntimeError("Video import and rollback failed")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("motion-home", "资料库"), "资料库")
+    tap(screen("motion-library", "下载的音乐", "导入音乐"), "下载的音乐")
+    tap(screen("motion-playing", "动态封面播放中", "动态封面", "暂停"), "动态封面")
+    tap(screen("motion-menu", "暂停动态封面", "选择本地 MP4"), "暂停动态封面")
+    tap(screen("motion-paused", "动态封面已暂停", "动态封面", "暂停"), "动态封面")
+    tap(screen("motion-resume-menu", "播放动态封面"), "播放动态封面")
+    tap(screen("motion-resumed", "动态封面播放中", "动态封面", "暂停"), "动态封面")
+    tap(screen("motion-remove-menu", "移除本地封面"), "移除本地封面")
+    tap(screen("motion-confirm", "移除动态封面？", "移除"), "移除")
+    screen("motion-static", "动态封面", "暂停", absent=("动态封面播放中", "动态封面已暂停", "移除"))
+    passed("MP4 import, reject invalid replacement, decode first frame, pause/resume and restore poster while audio continues")
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or shell("getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Requires a disposable GitHub-hosted emulator")
@@ -360,7 +393,7 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M7 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## M8 offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
         check_downloads()
@@ -371,6 +404,7 @@ def main():
         check_account(home)
         check_playback()
         check_settings()
+        check_motion()
         events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
         if APP in events:
             raise RuntimeError("App crash or ANR in Android event log")

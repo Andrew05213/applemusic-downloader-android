@@ -119,6 +119,35 @@ class AudioOutputTest {
                 }
                 val results = files.exports.results.values.map { it.text }.toSet()
                 assertEquals(setOf("已导出 · AMDL - Summer.flac", "已导出 · AMDL - Summer (2).flac"), results)
+                val song = files.completed.first()
+                val nested = settings.copy(folder = "{artist} - {codec}")
+                files.exports.configure(nested)
+                val restored = DownloadFiles(files.root, files.prefs, app.contentResolver)
+                assertEquals(nested, restored.exports.settings)
+                suspend fun save(policy: ConflictPolicy): ExportResult {
+                    files.exports.configure(nested.copy(conflict = policy))
+                    files.exports.process(song, true)
+                    return files.exports.results.getValue(song.id)
+                }
+                val path = "AMDL - FLAC/AMDL - Summer.flac"
+                assertEquals(ExportResult("已导出 · $path"), save(ConflictPolicy.NUMBER))
+                assertEquals(ExportResult("已跳过 · $path"), save(ConflictPolicy.SKIP))
+                assertEquals(ExportResult("同名冲突 · $path", true), save(ConflictPolicy.REPORT))
+                val tree = ExportTree(app.contentResolver, android.net.Uri.parse(requireNotNull(settings.tree)))
+                val output = ExportFile(source, "AMDL - Summer.flac", "audio/flac", "AMDL - FLAC")
+                withContext(Dispatchers.IO) {
+                    // Simulate a provider that acknowledges a short write.
+                    assertTrue(runCatching {
+                        tree.save(output, ConflictPolicy.REPLACE) { _, target ->
+                            checkNotNull(app.contentResolver.openOutputStream(target, "wt")).use { it.write(1) }
+                        }
+                    }.isFailure)
+                }
+                assertEquals(ExportResult("已跳过 · $path"), save(ConflictPolicy.SKIP))
+                val replaced = save(ConflictPolicy.REPLACE)
+                assertEquals(ExportResult("已覆盖 · $path"), replaced)
+                val saved = DownloadFiles(files.root, files.prefs, app.contentResolver)
+                assertEquals(ConflictPolicy.REPLACE, saved.exports.settings.conflict)
                 files.completed.forEach { files.exports.forget(it) }
             }
         } finally {

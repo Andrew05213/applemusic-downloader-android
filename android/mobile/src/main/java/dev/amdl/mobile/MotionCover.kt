@@ -1,0 +1,200 @@
+package dev.amdl.mobile
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Matrix
+import android.net.ConnectivityManager
+import android.net.Uri
+import android.view.TextureView
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player as VideoPlayer
+import androidx.media3.common.VideoSize
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import kotlinx.coroutines.*
+import java.io.File
+
+internal class MotionState(val file: File, val key: String?) {
+    var source by mutableStateOf<Uri?>(null)
+    var local by mutableStateOf(false)
+    var paused by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var revision by mutableIntStateOf(0)
+    var importing by mutableStateOf(false)
+
+    fun refresh() {
+        paused = false
+        failed = false
+        source = null
+        revision++
+    }
+}
+
+@Composable
+internal fun rememberMotion(song: Song, visible: Boolean): MotionState {
+    val context = LocalContext.current
+    val state = remember(song.id, song.link) {
+        MotionState(MotionArtwork.file(context, song.id), MotionArtwork.catalogKey(song))
+    }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val enabled = LocalAppearance.current.motion && visible && active && ValueAnimator.areAnimatorsEnabled()
+    LaunchedEffect(state, state.revision, enabled) {
+        state.source = null
+        state.local = withContext(Dispatchers.IO) { state.file.isFile }
+        if (!enabled || state.failed) return@LaunchedEffect
+        if (state.local) {
+            state.source = Uri.fromFile(state.file)
+        } else if (state.key != null && BuildConfig.TOKEN_SERVICE_URL.isNotEmpty()) {
+            val network = context.getSystemService(ConnectivityManager::class.java)
+            if (network == null || network.isActiveNetworkMetered ||
+                network.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) return@LaunchedEffect
+            delay(250)
+            try {
+                state.source = MotionArtwork.lookup(state.key)?.let { Uri.parse(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Missing optional artwork must not interrupt the audio player.
+                state.failed = true
+            }
+        }
+    }
+    return state
+}
+
+@Composable
+internal fun MotionMenu(state: MotionState) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    fun notice(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { result ->
+        val target = pending
+        pending = null
+        if (result == null || target != state.file.name) return@rememberLauncherForActivityResult
+        scope.launch {
+            state.importing = true
+            try {
+                withContext(Dispatchers.IO) {
+                    require(result.scheme == "content")
+                    checkNotNull(context.contentResolver.openInputStream(result)).use { MotionArtwork.install(state.file, it) }
+                }
+                state.refresh()
+                notice("已设置动态封面")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice("请选择可读取的 MP4，最长 60 秒、最大 24 MiB")
+            } finally { state.importing = false }
+        }
+    }
+    Box {
+        Action(Icons.Rounded.MotionPhotosOn, "动态封面", 24) { menu = true }
+        DropdownMenu(menu, { menu = false }) {
+            if (state.source != null && !state.failed) DropdownMenuItem(
+                text = { Text(if (state.paused) "播放动态封面" else "暂停动态封面") },
+                onClick = { menu = false; state.paused = !state.paused })
+            if (!LocalAppearance.current.motion || !ValueAnimator.areAnimatorsEnabled()) {
+                DropdownMenuItem(text = { Text("自动播放已关闭") }, enabled = false, onClick = {})
+            } else if (state.failed) DropdownMenuItem(text = { Text("加载失败，重试") },
+                onClick = { menu = false; state.refresh() })
+            DropdownMenuItem(text = { Text(if (state.importing) "正在导入…" else "选择本地 MP4") },
+                enabled = !state.importing, onClick = {
+                    menu = false
+                    pending = state.file.name
+                    runCatching { picker.launch(arrayOf("video/mp4")) }.onFailure {
+                        pending = null
+                        notice("无法打开系统文件选择器")
+                    }
+                })
+            if (state.local) DropdownMenuItem(text = { Text("移除本地封面") },
+                enabled = !state.importing, onClick = { menu = false; remove = true })
+        }
+    }
+    if (remove) AlertDialog(onDismissRequest = { remove = false },
+        title = { Text("移除动态封面？") }, text = { Text("只删除本曲的应用内视频副本，保留原视频和音乐。") },
+        confirmButton = { TextButton({
+            remove = false
+            scope.launch {
+                if (withContext(Dispatchers.IO) { state.file.delete() || !state.file.exists() }) state.refresh()
+                else notice("无法移除封面，请重试")
+            }
+        }) { Text("移除") } }, dismissButton = { TextButton({ remove = false }) { Text("取消") } })
+}
+
+private fun TextureView.crop(video: VideoSize) {
+    if (width == 0 || height == 0 || video.width == 0 || video.height == 0) return
+    val ratio = video.width * video.pixelWidthHeightRatio / video.height * height / width
+    setTransform(Matrix().apply {
+        setScale(maxOf(1f, ratio), maxOf(1f, 1f / ratio), width / 2f, height / 2f)
+    })
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun MotionVideo(state: MotionState, playing: Boolean) {
+    val source = state.source ?: return
+    if (state.failed) return
+    val context = LocalContext.current
+    key(state, source, state.revision) {
+        val texture = remember { TextureView(context) }
+        var ready by remember { mutableStateOf(false) }
+        val player = remember {
+            ExoPlayer.Builder(context).build().apply {
+                volume = 0f
+                repeatMode = VideoPlayer.REPEAT_MODE_ONE
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .setMaxVideoSize(1080, 1080).setMaxVideoBitrate(4_000_000).build()
+            }
+        }
+        AndroidView(factory = { texture }, modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f)
+            .semantics { if (ready) contentDescription = if (state.paused || !playing) "动态封面已暂停" else "动态封面播放中" })
+        DisposableEffect(player) {
+            player.setVideoTextureView(texture)
+            texture.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> texture.crop(player.videoSize) }
+            player.addListener(object : VideoPlayer.Listener {
+                override fun onRenderedFirstFrame() { ready = true }
+                override fun onVideoSizeChanged(videoSize: VideoSize) { texture.crop(videoSize) }
+                override fun onPlayerError(error: PlaybackException) { state.failed = true }
+            })
+            val item = MediaItem.fromUri(source)
+            val video = when {
+                source.scheme == "file" -> ProgressiveMediaSource.Factory(FileDataSource.Factory()).createMediaSource(item)
+                source.lastPathSegment?.endsWith(".mp4", true) == true ->
+                    ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(MotionArtwork.media)).createMediaSource(item)
+                else -> HlsMediaSource.Factory(OkHttpDataSource.Factory(MotionArtwork.media)).createMediaSource(item)
+            }
+            player.setMediaSource(video)
+            player.prepare()
+            onDispose { player.release() }
+        }
+        SideEffect { player.playWhenReady = playing && !state.paused }
+    }
+}

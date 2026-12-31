@@ -225,6 +225,7 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
             val removed = withContext(Dispatchers.IO) {
                 val file = File(root, id)
                 (!file.exists() || file.delete()).also {
+                    if (it) MotionArtwork.file(app, song.id).delete()
                     if (it) prefs.edit().remove(id).remove(id + ":artist").remove(id + ":artwork")
                         .remove(id + ":link").apply()
                 }
