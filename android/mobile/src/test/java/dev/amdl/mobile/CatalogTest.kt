@@ -76,4 +76,16 @@ class CatalogTest {
         assertFalse(Catalog.isPreview("https://user@audio-ssl.itunes.apple.com/a.m4a"))
         assertFalse(Catalog.isPreview("https://audio-ssl.itunes.apple.com:444/a.m4a"))
     }
+
+    @Test fun cardIdsAreCheckedBeforeBuildingDetailLinks() {
+        val rows = org.json.JSONArray("""[{"artistId":12,"artistName":"Sky"},
+            {"artistId":"../private","artistName":"Rain"},{"artistId":12,"artistName":"Sky"}]""")
+        assertEquals("Sky", Catalog.cards(rows, "cn", SearchKind.ARTIST).single().title)
+        val albums = org.json.JSONArray("""[{"collectionId":13,"collectionName":"Sea","trackCount":3,
+            "releaseDate":"2026-12-01","artworkUrl100":"https://example.org/x"}]""")
+        val album = Catalog.cards(albums, "cn", SearchKind.ALBUM).single()
+        assertEquals("13", Catalog.query(album.link, "us").album)
+        assertTrue(album.subtitle.contains("2026"))
+        assertNull(album.art)
+    }
 }

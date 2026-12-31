@@ -49,6 +49,10 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val history = lib.history
     val charts = dir.charts.songs
     val wrapperReady = WrapperLiteRuntime.ready
+    val detail = dir.matches.detail
+    LaunchedEffect(page, detail, dir.kind) {
+        if (page == 4) scroll.scrollToItem(0)
+    }
     val submit = { focus.clearFocus(); dir.search() }
     fun open(song: Song) { song.link?.let { runCatching { browser.openUri(it) } } }
     fun play(list: List<Song>, i: Int) {
@@ -136,7 +140,28 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                         Action(Icons.Rounded.Search, "执行搜索", click = submit)
                     }
                 })
-            ResultStatus(dir.matches, submit)
+            LazyRow(contentPadding = PaddingValues(horizontal = grid.margin),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(SearchKind.entries) { kind ->
+                    FilterChip(dir.kind == kind, { focus.clearFocus(); dir.choose(kind) },
+                        label = { Text(kind.title) }, shape = CircleShape)
+                }
+            }
+            if (detail != null) {
+                TextButton(dir::back) { Text("‹ 返回上一级") }
+                Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin)
+                    .background(Brush.horizontalGradient(listOf(rose.copy(.16f), rose.copy(.03f))),
+                        RoundedCornerShape(24.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CatalogArt(detail, 92)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(detail.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text(detail.subtitle.ifBlank { detail.kind.title }, color = dim)
+                    }
+                }
+            }
+            ResultStatus(dir.matches) {
+                if (detail != null) { dir.back(); dir.open(detail) } else submit()
+            }
         }
         if (page == 2) {
             item {
@@ -202,14 +227,29 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 tracks(lib.favorites)
             }
             4 -> {
-                if (results.isNotEmpty()) {
+                val found = dir.matches
+                if (found.cards.isNotEmpty()) {
+                    if (detail != null) item { Heading("专辑 · ${found.cards.size}") }
+                    items(found.cards) { card ->
+                        Row(Modifier.fillMaxWidth().clickable { dir.open(card) }.padding(grid.margin, 7.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            CatalogArt(card, 60)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(card.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(card.subtitle.ifBlank { card.kind.title }, color = dim, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, "查看详情", tint = dim)
+                        }
+                    }
+                    if (found.more) item { TextButton(dir::nextPage, enabled = !found.busy) { Text("载入更多") } }
+                }
+                if (detail == null && dir.kind == SearchKind.SONG && results.isNotEmpty()) {
                     item { Heading("本地音乐") }
                     tracks(results)
                 }
-                val found = dir.matches
                 if (found.songs.isNotEmpty()) item {
                     val name = found.collection
-                    if (name == null) Heading("Apple Music")
+                    if (name == null) Heading(if (detail != null) "热门歌曲" else "Apple Music")
                     else Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Cover(found.songs.first(), Modifier.size(52.dp))
@@ -284,4 +324,14 @@ fun Title(song: Song) {
 fun Heading(text: String) {
     Text(text, Modifier.padding(horizontal = Grid.current.margin).padding(top = 24.dp, bottom = 10.dp),
         fontSize = Grid.current.sectionSize, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun CatalogArt(card: CatalogCard, size: Int) {
+    val artist = card.kind == SearchKind.ARTIST
+    Box(Modifier.size(size.dp).clip(if (artist) CircleShape else RoundedCornerShape(12.dp))
+        .background(rose.copy(.1f)), contentAlignment = Alignment.Center) {
+        Icon(if (artist) Icons.Rounded.Person else Icons.Rounded.Album, null, tint = rose)
+        if (card.art != null) coil.compose.AsyncImage(card.art, null, Modifier.fillMaxSize())
+    }
 }

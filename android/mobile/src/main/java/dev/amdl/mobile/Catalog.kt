@@ -153,6 +153,58 @@ object Catalog {
         }
     }
 
+    internal fun cards(rows: JSONArray, region: String, kind: SearchKind): List<CatalogCard> =
+        (0 until minOf(200, rows.length())).mapNotNull { index ->
+            val raw = rows.optJSONObject(index) ?: return@mapNotNull null
+            val playlist = kind == SearchKind.PLAYLIST
+            val artist = kind == SearchKind.ARTIST
+            val item = if (playlist) raw.optJSONObject("attributes") ?: return@mapNotNull null else raw
+            val id = raw.optString(if (playlist) "id" else if (artist) "artistId" else "collectionId")
+            if (playlist) {
+                if (!Regex("""pl\.[A-Za-z0-9_-]{6,100}""").matches(id)) return@mapNotNull null
+            } else if (!numericId.matches(id)) return@mapNotNull null
+            val title = item.optString(if (playlist) "name" else if (artist) "artistName" else "collectionName")
+            if (title.isBlank()) return@mapNotNull null
+            val info = listOfNotNull(
+                item.optString(if (playlist) "curatorName" else "artistName").takeUnless { artist || it.isBlank() },
+                item.optString("primaryGenreName").takeIf { it.isNotBlank() },
+                item.optString("releaseDate").take(4).takeIf { it.isNotBlank() },
+                item.optInt("trackCount").takeIf { it > 0 }?.let { "$it 首" }
+            ).joinToString(" · ")
+            val image = if (!playlist) item.optString("artworkUrl100").replace("/100x100bb.", "/600x600bb.")
+                else item.optJSONObject("artwork")?.optString("url")?.replace("{w}", "600")?.replace("{h}", "600")
+            CatalogCard(kind, id, title, info, image?.takeIf { allowed(it) { h -> h.endsWith(".mzstatic.com") } }, region)
+        }.distinctBy { it.id }
+
+    internal suspend fun categories(text: String, country: String, kind: SearchKind, offset: Int = 0) =
+        withContext(Dispatchers.IO) {
+            val store = region(country)
+            if (text.length !in 1..200) throw Failure("请输入 1 至 200 字的关键词")
+            val term = URLEncoder.encode(text, "UTF-8")
+            val rows = if (kind == SearchKind.PLAYLIST) {
+                if (BuildConfig.M3_FIXTURE || BuildConfig.TOKEN_SERVICE_URL.isBlank())
+                    throw Failure("此版本未配置歌单目录服务，可在下载页导入 M3U 歌单")
+                val token = DeveloperTokenService(BuildConfig.TOKEN_SERVICE_URL).fetch()
+                val url = "https://api.music.apple.com/v1/catalog/$store/search?types=playlists&limit=20&offset=$offset&term=$term"
+                get(url, token).optJSONObject("results")?.optJSONObject("playlists")?.optJSONArray("data")
+            } else {
+                val url = "$STORE/search?media=music&entity=${kind.entity}&country=$store&limit=20&offset=$offset&term=$term"
+                get(url).optJSONArray("results")
+            } ?: JSONArray()
+            Results(cards = cards(rows, store, kind), more = rows.length() == 20 && offset < 180)
+        }
+
+    internal suspend fun artist(card: CatalogCard): Results = withContext(Dispatchers.IO) {
+        val store = region(card.region)
+        require(numericId.matches(card.id))
+        val url = lookup(store, card.id)
+        val albums = get("$url&entity=album&limit=200").optJSONArray("results") ?: JSONArray()
+        val songs = get("$url&entity=song&limit=20").optJSONArray("results")
+        Results(songs = rows(songs, 21) {
+            if (it.optString("kind") == "song" && it.optString("artistId") == card.id) row(it, store, false) else null
+        }, cards = cards(albums, store, SearchKind.ALBUM))
+    }
+
     suspend fun discover(country: String): List<Song> = withContext(Dispatchers.IO) {
         val store = region(country)
         val chart = parseChart(store, get("https://rss.marketingtools.apple.com/api/v2/$store/music/most-played/25/songs.json"))
