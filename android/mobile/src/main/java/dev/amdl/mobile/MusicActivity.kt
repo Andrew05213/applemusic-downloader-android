@@ -210,7 +210,7 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
             }
         }
         if (!WindowInsets.isImeVisible) Dock(dark, page, compact && settings.appearance.compactDock, song, audio.running, ::navigate,
-            { expand(true) }, audio::toggle, { audio.select(audio.index + 1) })
+            { expand(true) }, audio::toggle, { audio.next(1) })
         AnimatedVisibility(open && song != null,
             enter = fadeIn(tween(300)) + slideInVertically(tween(440, easing = LinearOutSlowInEasing)) { it / 4 },
             exit = fadeOut(tween(240)) + slideOutVertically(tween(300)) { it / 4 }) {

@@ -125,12 +125,18 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                         1 -> Lyrics(song, position, seek)
                         2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             Text("播放队列", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            QueueOptions(audio)
                             audio.queue.forEachIndexed { i, track ->
                                 Row(Modifier.fillMaxWidth().clickable { audio.select(i); queue = false }
                                     .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Cover(track, Modifier.size(44.dp), 7.dp)
                                     Spacer(Modifier.width(12.dp))
-                                    Column { Title(track) }
+                                    Column(Modifier.weight(1f)) { Title(track) }
+                                    if (i > 0) Action(Icons.Rounded.KeyboardArrowUp, "上移", 22) { audio.edit(i, false) }
+                                    Action(Icons.Rounded.RemoveCircleOutline, "从队列移除", 21) {
+                                        if (audio.queue.size == 1) close()
+                                        audio.edit(i, true)
+                                    }
                                 }
                             }
                         }
@@ -157,7 +163,7 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                         Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (tight) 14.sp else 17.sp, color = Color.White.copy(.72f))
                     }
                     MotionMenu(motion)
-                    Action(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    if (!song.online) Action(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                         "收藏", 26, click = like)
                 }
                 Box(Modifier.fillMaxWidth().height(if (tight) 32.dp else 44.dp)
@@ -174,10 +180,10 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                 }
                 Row(Modifier.fillMaxWidth().height(if (tight) 68.dp else 96.dp), horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Action(Icons.Rounded.SkipPrevious, "上一首", 44) { audio.select(audio.index - 1) }
+                    Action(Icons.Rounded.SkipPrevious, "上一首", 44) { audio.next(-1) }
                     Action(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (playing) "暂停" else "播放", if (tight) 54 else 66, click = audio::toggle)
-                    Action(Icons.Rounded.SkipNext, "下一首", 44) { audio.select(audio.index + 1) }
+                    Action(Icons.Rounded.SkipNext, "下一首", 44) { audio.next(1) }
                 }
                 if (!tight) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.VolumeDown, null, Modifier.size(18.dp), tint = Color.White.copy(.7f))
@@ -197,6 +203,7 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                     Text(audio.error ?: when {
                         audio.buffering -> "正在缓冲…"
                         song.preview -> "试听 · 在 Apple Music 打开 ↗"
+                        song.online -> "在线播放"
                         song.id.startsWith("download:") -> "已下载"
                         else -> "本地音乐"
                     }, Modifier.weight(1f).clickable(enabled = song.link != null) {
@@ -244,6 +251,32 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                     controls()
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QueueOptions(audio: Playback) {
+    var timer by remember { mutableStateOf(false) }
+    var cleared by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        Action(Icons.Rounded.Shuffle, "随机播放", 22, if (audio.shuffled) rose else Color.White, audio::shuffle)
+        val single = audio.repeat == androidx.media3.common.Player.REPEAT_MODE_ONE
+        Action(if (single) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+            if (single) "单曲循环" else if (audio.repeat == 0) "顺序播放" else "列表循环",
+            22, if (audio.repeat != 0) rose else Color.White, audio::cycleRepeat)
+        Box {
+            TextButton({ timer = true }) {
+                Text(if (audio.minutesLeft > 0) "${audio.minutesLeft} 分钟后暂停" else "睡眠定时", color = Color.White)
+            }
+            DropdownMenu(timer, { timer = false }) {
+                for (minutes in listOf(15, 30, 45, 60, 0)) DropdownMenuItem(
+                    text = { Text(if (minutes > 0) "$minutes 分钟" else "关闭定时") },
+                    onClick = { audio.timer(minutes); timer = false })
+            }
+        }
+        TextButton({ audio.clearStreams(); cleared = true }) {
+            Text(if (cleared) "已请求清理" else "清理播放缓存", color = Color.White)
         }
     }
 }

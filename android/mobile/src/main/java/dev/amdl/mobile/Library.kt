@@ -93,6 +93,7 @@ class Library(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun toggle(song: Song) = edit { s ->
+        if (song.online) return@edit s
         when {
             s.favorites.any { it.id == song.id } ->
                 s.copy(favorites = s.favorites.filterNot { it.id == song.id })
@@ -106,6 +107,7 @@ class Library(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun played(song: Song) = edit { s ->
+        if (song.online) return@edit s
         if (song.id.startsWith("local:") && s.local.none { it.id == song.id }) s
         else s.copy(history = (listOf(song) + s.history.filterNot { it.id == song.id }).take(HISTORY_LIMIT))
     }

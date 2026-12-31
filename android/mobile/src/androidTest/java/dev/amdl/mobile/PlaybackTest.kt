@@ -151,6 +151,22 @@ class PlaybackTest {
         await("wrap to first") { running && current == first && duration in 17.9f..18.1f }
         main { audio.select(-1) }
         await("wrap to second") { running && current == second && duration in 11.9f..12.1f }
+        main {
+            audio.pause()
+            audio.edit(1, false)
+            assertEquals(second, audio.current)
+            assertEquals(0, audio.index)
+            audio.edit(1, true)
+            assertEquals(listOf(second), audio.queue)
+            audio.timer(15)
+            assertEquals(15, audio.minutesLeft)
+            audio.shuffle()
+            assertTrue(audio.shuffled)
+            audio.shuffle()
+            repeat(3) { audio.cycleRepeat() }
+            assertEquals(0, audio.repeat)
+        }
+        await("queue edit keeps playback paused") { !running && !buffering && current == second }
         main { audio.clear() }
         assertTrue(main { audio.queue.isEmpty() && audio.current == null && !audio.running })
     }

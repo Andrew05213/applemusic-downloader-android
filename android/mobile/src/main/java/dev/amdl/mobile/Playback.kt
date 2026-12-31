@@ -1,6 +1,8 @@
 package dev.amdl.mobile
 
 import android.app.Application
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -54,6 +56,67 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_LOCAL)
         .build().also { it.addListener(this) }
+    private val streams = lazy { OnlineAudio(getApplication()) }
+    private var sleep: Job? = null
+    private var recovery: Job? = null
+    private var attempts = 0
+    var minutesLeft by mutableIntStateOf(0)
+        private set
+    var shuffled by mutableStateOf(false)
+        private set
+    var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
+        private set
+
+    fun timer(minutes: Int) {
+        sleep?.cancel()
+        minutesLeft = minutes
+        if (minutes > 0) sleep = viewModelScope.launch {
+            while (minutesLeft > 0) {
+                delay(60000)
+                minutesLeft--
+            }
+            pause()
+        }
+    }
+
+    fun shuffle() {
+        shuffled = !shuffled
+        engine.shuffleModeEnabled = shuffled && current?.preview == false
+    }
+
+    fun cycleRepeat() {
+        repeat = when (repeat) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        engine.repeatMode = if (current?.preview == true) Player.REPEAT_MODE_OFF else repeat
+    }
+
+    fun next(direction: Int) {
+        val target = if (direction > 0) engine.nextMediaItemIndex else engine.previousMediaItemIndex
+        if (target != C.INDEX_UNSET) engine.seekToDefaultPosition(target)
+        else select(index + direction)
+    }
+
+    fun edit(at: Int, remove: Boolean) {
+        if (at !in queue.indices || (!remove && at == 0)) return
+        if (queue.size == 1) { clear(); return }
+        val old = index
+        val order = queue.indices.toMutableList()
+        order.removeAt(at)
+        if (!remove) order.add(at - 1, at)
+        val keep = order.indexOf(old)
+        val ms = if (keep >= 0) engine.currentPosition.coerceAtLeast(0) else 0L
+        val playing = engine.playWhenReady
+        queue = order.map(queue::get)
+        prepare(if (keep >= 0) keep else at.coerceAtMost(queue.lastIndex), ms, playing)
+    }
+
+    fun clearStreams() {
+        if (streams.isInitialized()) viewModelScope.launch(Dispatchers.IO) { streams.value.clear() }
+    }
+
     private var segmentStart = 0
     private var reported = false
 
@@ -66,7 +129,11 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         select(items.take(start).count { it.canPlay() })
     }
 
-    fun select(index: Int) {
+    fun select(index: Int) = prepare(index, 0L, true)
+
+    private fun prepare(index: Int, ms: Long, play: Boolean) {
+        recovery?.cancel()
+        attempts = 0
         if (queue.isEmpty()) return
         val selected = index.mod(queue.size)
         this.index = selected
@@ -79,8 +146,8 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         segmentStart = selected
         var end = selected + 1
         if (!queue[selected].preview) {
-            while (segmentStart > 0 && !queue[segmentStart - 1].preview) segmentStart--
-            while (end < queue.size && !queue[end].preview) end++
+            while (segmentStart > 0 && !queue[segmentStart - 1].preview && queue[segmentStart - 1].online == queue[selected].online) segmentStart--
+            while (end < queue.size && !queue[end].preview && queue[end].online == queue[selected].online) end++
         }
         val segment = queue.subList(segmentStart, end).mapIndexed { offset, track ->
             val metadata = MediaMetadata.Builder()
@@ -92,9 +159,14 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
                 .setMediaMetadata(metadata).setUri(requireNotNull(track.source)).build()
         }
         val player = engine
-        player.setMediaItems(segment, selected - segmentStart, 0L)
+        player.shuffleModeEnabled = shuffled && !queue[selected].preview
+        player.repeatMode = if (queue[selected].preview) Player.REPEAT_MODE_OFF else repeat
+        if (queue[selected].online) {
+            val sources = segment.mapIndexed { i, item -> streams.value.source(item, queue[segmentStart + i].id) }
+            player.setMediaSources(sources, selected - segmentStart, ms)
+        } else player.setMediaItems(segment, selected - segmentStart, ms)
         player.prepare()
-        player.play()
+        player.playWhenReady = play
     }
 
     var volume by mutableFloatStateOf(1f)
@@ -126,6 +198,7 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     }
 
     fun pause() {
+        recovery?.cancel()
         engine.pause()
     }
 
@@ -145,6 +218,7 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
         running = player.isPlaying
         buffering = player.playbackState == Player.STATE_BUFFERING
         readTimes(player)
+        if (running) error = null
         if (running && !reported) {
             reported = true
             current?.let(onPlayed)
@@ -153,6 +227,18 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
 
     override fun onPlayerError(error: PlaybackException) {
         // Never surface the exception message: it may include a signed media URL or local path.
+        if (current?.online == true && engine.playWhenReady && attempts < 2 &&
+            error.errorCode in setOf(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)) {
+            attempts++
+            this.error = "网络中断，正在重试（$attempts/2）"
+            recovery?.cancel()
+            recovery = viewModelScope.launch {
+                delay(2000L * attempts)
+                if (engine.playWhenReady) engine.prepare()
+            }
+            return
+        }
         this.error = when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "网络不可用或连接超时，请重试"
@@ -166,6 +252,8 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     }
 
     fun clear() {
+        recovery?.cancel()
+        timer(0)
         engine.stop()
         engine.clearMediaItems()
         queue = emptyList()
@@ -180,6 +268,7 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     override fun onCleared() {
         engine.removeListener(this)
         engine.release()
+        if (streams.isInitialized()) streams.value.release()
         super.onCleared()
     }
 }

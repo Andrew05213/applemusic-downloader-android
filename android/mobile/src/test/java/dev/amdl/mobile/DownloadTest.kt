@@ -8,6 +8,15 @@ import org.junit.Test
 import java.io.File
 
 class DownloadTest {
+    @Test fun streamKeysDoNotExposeTemporaryLinks() {
+        val url = "https://example.org/song.mp3?signature=private"
+        val track = BatchSources.parse(url).tracks.single().stream()
+        assertTrue(track.online)
+        assertFalse(track.id.contains("private"))
+        assertEquals(url, track.source)
+        assertThrows(BatchError::class.java) { BatchSources.parse("https://example.org/index.m3u8") }
+    }
+
     @Test fun joinOnlyVerifiedByteRanges() {
         val part = File.createTempFile("range", ".part")
         try {

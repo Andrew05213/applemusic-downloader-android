@@ -87,6 +87,18 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                     Text(if (shares.linked) "已关联音源库" else "音源库", Modifier.padding(start = 6.dp))
                 }
             }
+            if (!share && input.isNotEmpty() && !shares.busy) {
+                var invalid by remember(input) { mutableStateOf(false) }
+                TextButton({
+                    val tracks = runCatching { BatchSources.parse(input).tracks.map { it.stream() } }.getOrNull()
+                    if (tracks == null) invalid = true
+                    else {
+                        focus.clearFocus()
+                        model.address = ""
+                        play(tracks, 0)
+                    }
+                }) { Text(if (invalid) "请检查音频直链或 M3U" else "在线播放 · 仅限允许缓存的音源") }
+            }
             if (queue.waiting.isNotEmpty()) Text(queue.waiting, color = rose)
             if (queue.serviceWarning.isNotEmpty()) Text(queue.serviceWarning)
             if (shares.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
