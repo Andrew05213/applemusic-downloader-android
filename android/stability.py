@@ -45,6 +45,7 @@ def capture(name):
 
 
 def screen(name, *required, absent=()):
+    labels = {}
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
         try:
@@ -64,7 +65,7 @@ def screen(name, *required, absent=()):
         except (subprocess.TimeoutExpired, ElementTree.ParseError):
             pass
         time.sleep(1)
-    raise RuntimeError(f"{name}: expected {required}, forbidden {absent}")
+    raise RuntimeError(f"{name}: expected {required}, forbidden {absent}, visible {list(labels)[:40]}")
 
 
 def tap(labels, label):
@@ -88,6 +89,7 @@ def install_and_test_audio():
     shell("input", "keyevent", "82")
     # Enable the swipe lock screen only on this fresh, disposable AVD.
     shell("locksettings", "set-disabled", "false")
+    shell("settings", "put", "secure", "lock_screen_lock_after_timeout", "0")
     shell("wm", "dismiss-keyguard")
     shell("cmd", "connectivity", "airplane-mode", "enable")
     shell("svc", "wifi", "disable")
@@ -286,17 +288,19 @@ def check_settings():
     shell("am", "force-stop", APP)
     launch(cold=True)
     tap(screen("settings-home", "打开设置", "最近播放"), "打开设置")
-    settings = screen("settings", "设置与状态", "跟随系统", "下载偏好", "浏览地区")
+    settings = screen("settings", "设置与状态", "浅色", "并行 2", "下载偏好", "浏览地区")
     tap(settings, "Apple Music 账号")
     screen("settings-account", "暂时无法登录", "返回")
     shell("input", "keyevent", "4")
     tap(screen("settings-return", "设置与状态", "外观"), "外观")
-    tap(screen("theme-menu", "浅色", "深色"), "深色")
+    tap(screen("theme-menu", "跟随系统", "浅色", "深色"), "跟随系统")
+    tap(screen("theme-system", "跟随系统", "外观"), "外观")
+    tap(screen("theme-select", "浅色", "深色"), "深色")
     tap(screen("settings-dark", "深色", "浏览地区"), "浏览地区")
     tap(screen("settings-regions", "日本", "美国"), "日本")
     tap(screen("settings-japan", "日本", "并行下载数"), "并行下载数")
-    tap(screen("settings-parallel", "2 路"), "2 路")
-    tap(screen("settings-parallel-changed", "并行 2", "下载偏好"), "下载偏好")
+    tap(screen("settings-parallel", "4 路"), "4 路")
+    tap(screen("settings-parallel-changed", "并行 4", "下载偏好"), "下载偏好")
     tap(screen("settings-output", "保存设置", "取消"), "取消")
     passed("Settings return from account, change theme and region, and open download preferences")
     screen("settings-dismissed", "滚动时收起底栏", absent=("保存设置",))
@@ -319,12 +323,12 @@ def check_settings():
     shell("am", "force-stop", APP)
     launch(cold=True)
     tap(screen("settings-restart", "打开设置", "日本", "最近播放"), "打开设置")
-    tap(screen("settings-retained", "深色", "日本", "并行 2", "已下载 1 首"), "已下载 1 首")
-    tap(screen("shared-parallel", "加入队列", "并行 2", "打开设置"), "打开设置")
+    tap(screen("settings-retained", "深色", "日本", "并行 4", "已下载 1 首"), "已下载 1 首")
+    tap(screen("shared-parallel", "加入队列", "并行 4", "打开设置"), "打开设置")
     try:
         shell("wm", "size", "1920x1280")
         time.sleep(2)
-        tap(screen("settings-wide", "设置与状态", "关于", "并行 2"), "关于")
+        tap(screen("settings-wide", "设置与状态", "关于", "并行 4"), "关于")
         screen("about-wide", "检查更新", "查看发布页")
         shell("input", "keyevent", "4")
         screen("settings-wide-back", "设置与状态", "关闭设置")
@@ -335,7 +339,7 @@ def check_settings():
     tap(screen("lyrics-retained", "大号", "清空最近播放", "磁盘 0 KiB / 64.0 MiB"), "清空最近播放")
     tap(screen("history-confirm", "确认清空"), "确认清空")
     tap(screen("history-cleared", "关闭设置", absent=("清空最近播放",)), "关闭设置")
-    screen("settings-closed", "下载任务", "并行 2", "已下载 1 首")
+    screen("settings-closed", "下载任务", "并行 4", "已下载 1 首")
     passed("Cold restart retains settings, download controls share state, wide layout navigates back and history clearing preserves downloads")
 
 

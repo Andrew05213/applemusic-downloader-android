@@ -74,7 +74,14 @@ internal class SystemMediaControls(instrumentation: Instrumentation) {
                 val name = if (locked) "lockscreen" else "notification"
                 if (locked) {
                     shell("input keyevent KEYCODE_SLEEP")
+                    // Wait for SystemUI before waking a slow emulator. control() also
+                    // requires the real keyguard to be locked when the buttons appear.
                     SystemClock.sleep(3000)
+                    val deadline = SystemClock.elapsedRealtime() + 10000
+                    while (!keyguard.isKeyguardLocked && SystemClock.elapsedRealtime() < deadline) {
+                        SystemClock.sleep(250)
+                    }
+                    SystemClock.sleep(500)
                     shell("input keyevent KEYCODE_WAKEUP")
                 } else {
                     shell("cmd statusbar expand-notifications")

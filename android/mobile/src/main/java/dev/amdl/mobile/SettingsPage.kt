@@ -61,17 +61,14 @@ internal fun SettingsPage(model: AppSettings, directory: Directory, queue: Downl
                     Text(if (about) "关于" else "设置与状态", fontWeight = FontWeight.Bold,
                         fontSize = Grid.current.titleSize)
                 }
-                Box(Modifier.weight(1f).widthIn(max = 660.dp).fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().verticalScroll(if (about) aboutScroll else settingsScroll)
-                        .padding(bottom = if (wide) 28.dp else 100.dp)) {
-                        if (about) AboutSettings(model, card, queue, account)
-                        else Preferences(model, directory, queue, account, library, card, showAccount, showDownloads)
-                    }
-                    if (!wide) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, bg)))
-                        .padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        SectionTabs(about, card, false) { about = it }
-                    }
+                Column(Modifier.weight(1f).widthIn(max = 660.dp).fillMaxWidth()
+                    .verticalScroll(if (about) aboutScroll else settingsScroll)
+                    .padding(bottom = if (wide) 28.dp else 12.dp)) {
+                    if (about) AboutSettings(model, card, queue, account)
+                    else Preferences(model, directory, queue, account, library, card, showAccount, showDownloads)
+                }
+                if (!wide) Box(Modifier.padding(vertical = 12.dp)) {
+                    SectionTabs(about, card, false) { about = it }
                 }
             }
         }
