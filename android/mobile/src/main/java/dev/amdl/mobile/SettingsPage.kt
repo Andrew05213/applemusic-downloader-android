@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,7 +68,7 @@ internal fun SettingsPage(model: AppSettings, directory: Directory, downloads: D
                     Text(if (about) "关于" else "设置与状态", Modifier.weight(1f), fontWeight = FontWeight.Bold,
                         fontSize = Grid.current.titleSize)
                     TextButton({ checks = true }) {
-                        Icon(Icons.Rounded.FactCheck, null, Modifier.size(20.dp))
+                        Icon(Icons.AutoMirrored.Rounded.FactCheck, null, Modifier.size(20.dp))
                         Text("设备自检", Modifier.padding(start = 6.dp))
                     }
                 }

@@ -82,7 +82,7 @@ def screen(name, *required, absent=()):
                 if all(label in labels for label in required) and not any(label in labels for label in absent):
                     capture(name)
                     return labels
-        except (subprocess.TimeoutExpired, ElementTree.ParseError):
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ElementTree.ParseError):
             pass
         time.sleep(1)
     raise RuntimeError(f"{name}: expected {required}, forbidden {absent}, visible {list(labels)[:40]}")
@@ -186,7 +186,7 @@ def tap_picker(*labels):
                     tap({label: node.get("bounds")}, label)
                     time.sleep(0.8)
                     return
-        except (subprocess.TimeoutExpired, ElementTree.ParseError):
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ElementTree.ParseError):
             pass
         time.sleep(0.5)
     raise RuntimeError(f"Missing system picker option {labels}")
@@ -499,11 +499,16 @@ def check_shares():
     print(result)
     if not re.search(r"^OK \(1 test\)$", result, re.MULTILINE):
         raise RuntimeError("Shared collection download test failed; see shares.txt")
+
+
+def check_unlink():
     shell("am", "force-stop", APP)
     send_link("album/morning/123")
     tap(screen("share-restored", "Apple Music 专辑", "已关联音源库"), "已关联音源库")
     tap(screen("share-settings", "解除关联", "更换清单"), "解除关联")
-    screen("share-cleared", "音源库", absent=("已关联音源库",))
+    tap(screen("share-cleared", "音源库", "打开设置", absent=("已关联音源库",)), "打开设置")
+    tap(screen("device-unlinked-entry", "设备自检"), "设备自检")
+    screen("device-unlinked", "M3U 音源库", "未关联", absent=("授权有效",))
     passed("Android Sharesheet, persisted M3U grant, offline catalog matching, ordered WAV downloads, deduplication and unlink")
 
 
@@ -530,7 +535,8 @@ def check_device():
     if len(filenames) != 1:
         raise RuntimeError("Expected one diagnostic report in Downloads")
     report = adb("exec-out", "cat", filenames[0]).stdout.decode()
-    for text in ("x86_64", "离线测试版", "本地音频 异常", "已测 1 / 5", "导出目录  授权有效", "账号状态  暂时无法登录"):
+    for text in ("x86_64", "离线测试版", "本地音频 异常", "已测 1 / 5", "导出目录  应用内", "音源库  授权有效",
+                 "账号状态  暂时无法登录"):
         if text not in report:
             raise RuntimeError(f"Diagnostic field missing: {text}")
     if any(value in report for value in ("content:", "http:", "https:", "/sdcard", "AMDL-Exports", "AMDL.m3u",
@@ -571,12 +577,16 @@ def main():
         check_batches()
         check_shares()
         check_device()
+        check_unlink()
         events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
         if APP in events:
             raise RuntimeError("App crash or ANR in Android event log")
         passed("No fixture app crash or ANR in Android event log")
     except Exception:
-        capture("failure")
+        try:
+            capture("failure")
+        except (subprocess.SubprocessError, RuntimeError):
+            print("The emulator did not return a failure screenshot")
         raise
     finally:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

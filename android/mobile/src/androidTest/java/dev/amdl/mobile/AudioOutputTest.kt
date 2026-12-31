@@ -114,6 +114,10 @@ class AudioOutputTest {
                 val q = DownloadQueue(files, QueueStore(File(root, "snapshot")), client, scope)
                 withTimeout(45000) {
                     while (!q.ready) delay(50)
+                    val facts = DeviceChecks.scan(app, files.root, settings.tree, null)
+                    assertEquals(GrantState.GRANTED, facts.output)
+                    assertEquals(GrantState.UNLINKED, facts.library)
+                    assertEquals(StorageState.READY, facts.storage)
                     q.enqueue("https://example.org/a.wav\nhttps://example.org/b.wav")
                     while (files.completed.size < 2 || files.exports.results.size < 2 || files.exports.pending.isNotEmpty()) delay(50)
                 }

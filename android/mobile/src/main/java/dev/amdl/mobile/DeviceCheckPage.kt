@@ -5,6 +5,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -86,7 +87,7 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
                 }
             }
             SettingsGroup("真机验证", card) {
-                SettingRow(Icons.Rounded.FactCheck, "真机手测", manualSummary(checks.results), { manual = true })
+                SettingRow(Icons.AutoMirrored.Rounded.FactCheck, "真机手测", manualSummary(checks.results), { manual = true })
             }
             SettingsGroup("账号与在线功能", card) {
                 SettingRow(Icons.Rounded.AccountCircle, "Apple Music 账号", status.summary, showAccount)
