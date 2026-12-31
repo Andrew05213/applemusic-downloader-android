@@ -197,9 +197,18 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
             }
             Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = grid.playerMargin),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(86.dp, if (tight) 42.dp else 56.dp)
-                    .clickable(onClickLabel = "收起播放页", onClick = close), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(44.dp, 5.dp).background(Color.White.copy(.72f), CircleShape))
+                Box(Modifier.fillMaxWidth().height(if (tight) 48.dp else 56.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(86.dp).fillMaxHeight().clickable(onClickLabel = "收起播放页", onClick = close),
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp, 5.dp).background(Color.White.copy(.72f), CircleShape))
+                    }
+                    if (motion.rendered && playing) Box(Modifier.align(Alignment.CenterEnd)
+                        .background(Color.Black.copy(.30f), CircleShape)) {
+                        Action(if (motion.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            if (motion.paused) "播放动态封面" else "暂停动态封面", 21) {
+                            motion.paused = !motion.paused
+                        }
+                    }
                 }
                 if (grid.wide) {
                     Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(36.dp)) {

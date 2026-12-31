@@ -362,6 +362,28 @@ def check_settings():
     passed("Cold restart retains settings, download controls share state, wide layout navigates back and history clearing preserves downloads")
 
 
+def check_video_frames(moving):
+    def sample():
+        # Raw emulator screencap, 32-bit pixels. Sample only the middle of the
+        # artwork, away from status bar, controls and audio progress.
+        pixels = adb("exec-out", "screencap").stdout
+        width = int.from_bytes(pixels[:4], "little")
+        height = int.from_bytes(pixels[4:8], "little")
+        header = len(pixels) - width * height * 4
+        if (width, height) != (720, 1560) or header not in (12, 16):
+            raise RuntimeError(f"Unexpected screenshot dimensions {width} {height} {header}")
+        return [pixels[header + (y * width + x) * 4 + c] for y in range(230, 640, 40)
+                for x in range(80, 640, 40) for c in range(3)]
+
+    before = sample()
+    time.sleep(0.8)
+    after = sample()
+    delta = sum(abs(a - b) for a, b in zip(before, after)) / len(before)
+    print(f"Cover moving={moving} mean channel difference={delta:.2f}")
+    if (moving and delta < 5) or (not moving and delta > 1):
+        raise RuntimeError("Cover pixels did not match requested playback state")
+
+
 def check_motion():
     shell("am", "force-stop", APP)
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.MotionArtworkTest",
@@ -374,14 +396,18 @@ def check_motion():
     launch(cold=True)
     tap(screen("motion-home", "资料库"), "资料库")
     tap(screen("motion-library", "下载的音乐", "导入音乐"), "下载的音乐")
-    tap(screen("motion-playing", "动态封面播放中", "动态封面", "暂停"), "动态封面")
-    tap(screen("motion-menu", "暂停动态封面", "选择本地 MP4"), "暂停动态封面")
-    tap(screen("motion-paused", "动态封面已暂停", "动态封面", "暂停"), "动态封面")
-    tap(screen("motion-resume-menu", "播放动态封面"), "播放动态封面")
-    tap(screen("motion-resumed", "动态封面播放中", "动态封面", "暂停"), "动态封面")
+    cover = screen("motion-playing", "暂停动态封面", "动态封面", "暂停")
+    check_video_frames(moving=True)
+    tap(cover, "暂停动态封面")
+    paused = screen("motion-paused", "播放动态封面", "动态封面", "暂停")
+    check_video_frames(moving=False)
+    tap(paused, "播放动态封面")
+    resumed = screen("motion-resumed", "暂停动态封面", "动态封面", "暂停")
+    check_video_frames(moving=True)
+    tap(resumed, "动态封面")
     tap(screen("motion-remove-menu", "移除本地封面"), "移除本地封面")
     tap(screen("motion-confirm", "移除动态封面？", "移除"), "移除")
-    screen("motion-static", "动态封面", "暂停", absent=("动态封面播放中", "动态封面已暂停", "移除"))
+    screen("motion-static", "动态封面", "暂停", absent=("暂停动态封面", "播放动态封面", "移除"))
     passed("MP4 import, reject invalid replacement, decode first frame, pause/resume and restore poster while audio continues")
 
 

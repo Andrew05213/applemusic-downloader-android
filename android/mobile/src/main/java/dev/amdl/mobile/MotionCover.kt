@@ -1,7 +1,6 @@
 package dev.amdl.mobile
 
 import android.animation.ValueAnimator
-import android.content.Context
 import android.graphics.Matrix
 import android.net.ConnectivityManager
 import android.net.Uri
@@ -18,8 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -42,6 +39,7 @@ internal class MotionState(val file: File, val key: String?) {
     var local by mutableStateOf(false)
     var paused by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    var rendered by mutableStateOf(false)
     var revision by mutableIntStateOf(0)
     var importing by mutableStateOf(false)
 
@@ -49,6 +47,7 @@ internal class MotionState(val file: File, val key: String?) {
         paused = false
         failed = false
         source = null
+        rendered = false
         revision++
     }
 }
@@ -117,9 +116,6 @@ internal fun MotionMenu(state: MotionState) {
     Box {
         Action(Icons.Rounded.MotionPhotosOn, "动态封面", 24) { menu = true }
         DropdownMenu(menu, { menu = false }) {
-            if (state.source != null && !state.failed) DropdownMenuItem(
-                text = { Text(if (state.paused) "播放动态封面" else "暂停动态封面") },
-                onClick = { menu = false; state.paused = !state.paused })
             if (!LocalAppearance.current.motion || !ValueAnimator.areAnimatorsEnabled()) {
                 DropdownMenuItem(text = { Text("自动播放已关闭") }, enabled = false, onClick = {})
             } else if (state.failed) DropdownMenuItem(text = { Text("加载失败，重试") },
@@ -174,13 +170,12 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
                     .setMaxVideoSize(1080, 1080).setMaxVideoBitrate(4_000_000).build()
             }
         }
-        AndroidView(factory = { texture }, modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f)
-            .semantics { if (ready) contentDescription = if (state.paused || !playing) "动态封面已暂停" else "动态封面播放中" })
+        AndroidView(factory = { texture }, modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f))
         DisposableEffect(player) {
             player.setVideoTextureView(texture)
             texture.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> texture.crop(player.videoSize) }
             player.addListener(object : VideoPlayer.Listener {
-                override fun onRenderedFirstFrame() { ready = true }
+                override fun onRenderedFirstFrame() { ready = true; state.rendered = true }
                 override fun onVideoSizeChanged(videoSize: VideoSize) { texture.crop(videoSize) }
                 override fun onPlayerError(error: PlaybackException) { state.failed = true }
             })
@@ -193,7 +188,7 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
             }
             player.setMediaSource(video)
             player.prepare()
-            onDispose { player.release() }
+            onDispose { state.rendered = false; player.release() }
         }
         SideEffect { player.playWhenReady = playing && !state.paused }
     }

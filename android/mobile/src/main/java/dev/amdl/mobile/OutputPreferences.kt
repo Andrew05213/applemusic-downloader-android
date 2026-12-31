@@ -53,8 +53,10 @@ internal fun OutputPreferences(exports: AudioExports) {
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!advanced, { advanced = false }, { Text("音质与保存") })
-                    FilterChip(advanced, { advanced = true }, { Text("文件夹与重名") })
+                    val colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = rose.copy(.14f), selectedLabelColor = rose)
+                    FilterChip(!advanced, { advanced = false }, { Text("音质与保存") }, colors = colors)
+                    FilterChip(advanced, { advanced = true }, { Text("文件夹与重名") }, colors = colors)
                 }
                 key(advanced) {
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),

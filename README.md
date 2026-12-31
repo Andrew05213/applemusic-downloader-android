@@ -1,6 +1,6 @@
 <h1 align="center">Apple Music Downloader Android</h1>
 
-<p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲和播放本地音乐。支持并行下载、音频转换、同步歌词和后台播放，无需 Root、Termux 或电脑常驻。</p>
+<p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲和播放本地音乐。支持并行下载、音频转换、动态封面、同步歌词和后台播放，无需 Root、Termux 或电脑常驻。</p>
 
 <p align="center">
   <a href="https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml"><img alt="Android Verify" src="https://img.shields.io/github/actions/workflow/status/Andrew05213/applemusic-downloader-android/android-stability.yml?style=flat-square&amp;label=Android%20Verify&amp;labelColor=2B3245"></a>
@@ -27,7 +27,7 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 
 ## 界面与快速上手
 
-以下截图来自 [M7 的 Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52890750846)，使用离线测试版和合成音频。点击图片可查看原图。
+以下截图展示 M7 界面，来自 [Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52890750846)，使用离线测试版和合成音频。点击图片可查看原图。
 
 ### 设置与状态
 
@@ -64,7 +64,7 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 
 1. 从「设置」或「下载」打开「下载偏好」。默认保留原格式，也可选择 ALAC、FLAC、MP3 320 kbps 或 AAC-LC 256 kbps。ALAC 和 FLAC 需要受支持的 16 或 24 位无损音源。
 2. 点击字段组合文件名。比如选用 FLAC，模板 `{tracknum:02d}. {artist} - {title}` 会生成类似 `03. 示例艺人 - 夏至.flac` 的文件名。扩展名自动添加。点「恢复默认」可重置当前草稿，保存后生效。
-3. 点「选择文件夹」，在系统选择器中授权，再点「保存设置」。新完成的直链任务会自动另存到该目录，同名文件会追加序号。未选目录时，文件保留在应用内，可在「已下载」中点「导出文件」选择位置。
+3. 点「选择文件夹」，在系统选择器中授权，再点「保存设置」。新完成的直链任务会自动另存到该目录，同名文件默认追加序号。在「文件夹与重名」中可改为跳过、覆盖或报告冲突，也可按 `{artist} - {album}` 新建一层子文件夹。[查看模板与覆盖规则](android/README.md#文件夹与重名)未选目录时，文件保留在应用内，可在「已下载」中点「导出文件」选择位置。
 4. 回到「下载」，粘贴有权保存的 HTTPS 音频直链，每行一条，点「加入队列」。右上角的「并行」可选 1–8 路，默认 3 路。图中的 HTTP 404 是模拟失败示例，遇到失效链接可移除任务后添加新链接。
 
 ### 本地播放与系统控制
@@ -78,7 +78,8 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 
 1. 打开「资料库 → 导入音乐」，用系统文件选择器选取音频。点一首歌进入播放页，拖动进度条定位，点星标收藏，点「播放队列」切歌。
 2. 点「歌词 → 选择 LRC 歌词」，选取 UTF-8 编码的 LRC 文件。普通歌词按行同步，带字词时间戳的歌词会逐字高亮。宽屏横向布局中，播放控件与歌词并排显示。
-3. 返回桌面或锁屏后，音乐会继续播放。可在通知栏、锁屏或耳机上暂停、继续和切歌。点击媒体卡片返回应用，点底栏封面展开播放页。
+3. 点星标旁的动态封面按钮，可选择本地 MP4（最长 60 秒、最大 24 MiB）。视频静音循环，点播放页顶部的圆形按钮可单独暂停。自动播放开关在「设置 → 外观与交互」中。[查看在线封面条件](android/README.md#动态封面)
+4. 返回桌面或锁屏后，音乐会继续播放。可在通知栏、锁屏或耳机上暂停、继续和切歌。点击媒体卡片返回应用，点底栏封面展开播放页。
 
 <details>
 <summary>查看横屏双栏播放器</summary>
