@@ -12,6 +12,16 @@ class ShareLinksTest {
         "https://audio-ssl.itunes.apple.com/sample.m4a", 25, null, true)
     private fun result(vararg songs: Song) = Results(songs.toList(), collection = "Night")
 
+    @Test fun stableIdsSurviveRestartAndLinkRotation() {
+        fun task(token: String) = SourceIndex.read("$origin/apple-1.flac?token=$token")
+            .tasks(result(song(1, "Night"))).single()
+        val first = task("first")
+        val second = task("second")
+        assertEquals("1", BatchTrack.decode(first.batch!!.encode()).label.catalogId)
+        assertEquals(listOf(first), uniqueTasks(emptyList(), listOf(first, second)))
+        assertTrue(uniqueTasks(listOf(first), listOf(second)).isEmpty())
+    }
+
     @Test fun extractsOnlyOneCollectionWithoutChangingStorefront() {
         val a = requireNotNull(SharedCollection.parse("试听《夜》\n$album?l=zh&ls=1"))
         assertEquals(BatchKind.ALBUM, a.kind)

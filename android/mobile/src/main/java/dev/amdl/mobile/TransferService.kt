@@ -59,6 +59,7 @@ class TransferService : Service() {
                 val percent = if (first != null && first.total > 0)
                     (first.received * 100 / first.total).toInt() else -1
                 Triple(queue.ready && !queue.hasPending, queue.waiting.ifBlank {
+                    if (pending.isEmpty() && queue.finishing > 0) "正在转换或导出 ${queue.finishing} 首" else
                     "正在传输 ${queue.runningCount} 首 · 待完成 ${pending.size} 首"
                 }, percent)
             }.collectLatest { (done, text, percent) ->

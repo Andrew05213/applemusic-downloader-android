@@ -169,6 +169,11 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Title(song) }
                     if (song.preview && song.link != null)
                         Action(Icons.Rounded.OpenInNew, "在 Apple Music 打开", 20, dim) { open(song) }
+                    if (downloads.shares.linked && song.appleTrackId() != null && !downloads.shares.busy)
+                        Action(Icons.Rounded.PlaylistAdd, "从音源库下载", 22, rose) {
+                            downloads.shares.single(song)
+                            navigate(3)
+                        }
                     if (wrapperReady && song.appleTrackId() != null && !downloads.busy)
                         Action(Icons.Rounded.Download, "下载整曲", 22, rose) { downloads.startWrapper(song) }
                     if (removable && song.id.startsWith("local:")) {
@@ -224,7 +229,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                             }, enabled = downloads.ready && !downloads.wrapperBusy && !downloads.shares.busy,
                                 colors = ButtonDefaults.buttonColors(contentColor = Color.White)) { Text("下载全部") }
                             TextButton({
-                                downloads.batch = BatchDraft(kind, name, found.songs.map { TrackLabel(it.title, it.artist) })
+                                downloads.batch = BatchDraft(kind, name, found.songs.map { TrackLabel(it.title, it.artist, it.appleTrackId()) })
                             }) { Text("批量下载") }
                         }
                     }

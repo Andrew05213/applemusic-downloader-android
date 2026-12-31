@@ -292,7 +292,7 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
                     if (it) MotionArtwork.file(app, song.id).delete()
                     if (it) prefs.edit().remove(id).remove(id + ":artist").remove(id + ":artwork")
                         .remove(id + ":link").remove(id + ":collection").remove(id + ":number")
-                        .remove(id + ":sourceHash").apply()
+                        .remove(id + ":catalogId").remove(id + ":group").remove(id + ":sourceHash").apply()
                 }
             }
             if (removed) {

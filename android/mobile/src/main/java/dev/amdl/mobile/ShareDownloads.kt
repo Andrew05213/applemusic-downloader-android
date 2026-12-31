@@ -105,7 +105,16 @@ internal class ShareDownloads(
         if (resolving) job?.cancel()
     }
 
+    fun single(song: Song) {
+        if (song.appleTrackId() == null) return
+        resolve { Results(listOf(song), collection = "单曲 · " + song.title, playlist = true) }
+    }
+
     fun download(share: SharedCollection, known: Results? = null, accepted: () -> Unit = {}) {
+        resolve(accepted, share.kind.label) { known ?: lookup(share.request) }
+    }
+
+    private fun resolve(accepted: () -> Unit = {}, label: String = "单曲", fetch: suspend () -> Results) {
         if (busy || !queue.ready || blocked()) return
         val uri = document
         if (uri == null) {
@@ -114,10 +123,10 @@ internal class ShareDownloads(
         }
         busy = true
         resolving = true
-        message = "正在读取${share.kind.label}曲目…"
+        message = "正在读取${label}曲目…"
         job = scope.launch {
             try {
-                val result = known ?: lookup(share.request)
+                val result = fetch()
                 message = "正在匹配 ${result.songs.size} 首曲目…"
                 val items = withContext(Dispatchers.IO) { load(uri).tasks(result) }
                 ensureActive()

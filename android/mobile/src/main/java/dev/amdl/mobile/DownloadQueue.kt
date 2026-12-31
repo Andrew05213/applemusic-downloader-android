@@ -19,6 +19,20 @@ internal enum class QueueAction(val label: String) {
     FIRST("优先下载"), REMOVE("移除任务")
 }
 
+internal fun uniqueTasks(existing: List<DirectTask>, items: List<DirectTask>): List<DirectTask> {
+    val links = existing.mapTo(hashSetOf()) { it.url }
+    val ids = existing.mapNotNullTo(hashSetOf()) { it.batch?.label?.catalogId }
+    return items.filter {
+        val id = it.batch?.label?.catalogId
+        if (it.url in links || (id != null && id in ids)) false
+        else {
+            links.add(it.url)
+            if (id != null) ids.add(id)
+            true
+        }
+    }
+}
+
 internal class TransferProgress {
     var received by mutableLongStateOf(0L)
     var total by mutableLongStateOf(-1L)
@@ -61,8 +75,10 @@ internal class DownloadQueue(
     var concurrency by mutableIntStateOf(files.prefs.getInt("parallelism", 3).coerceIn(1, 8))
         private set
     private val running = mutableStateMapOf<String, TransferProgress>()
+    var finishing by mutableIntStateOf(0)
+        private set
     val runningCount get() = running.size
-    val hasPending get() = running.isNotEmpty() || tasks.any { it.failure == null && !it.paused }
+    val hasPending get() = finishing > 0 || running.isNotEmpty() || tasks.any { it.failure == null && !it.paused }
     fun progress(id: String) = running[id]
     private val serial = Mutex()
 
@@ -160,18 +176,8 @@ internal class DownloadQueue(
             }
         }.distinct()
         scope.launch {
-            serial.withLock {
-                val fresh = links.filterNot { url -> tasks.any { it.url == url } }
-                when {
-                    fresh.isEmpty() -> message = "链接已在队列中，失败的任务可直接重试"
-                    tasks.size + fresh.size > QUEUE_LIMIT -> message = "队列还可添加 ${QUEUE_LIMIT - tasks.size} 个任务"
-                    save(tasks + fresh.map { DirectTask(UUID.randomUUID().toString(), it) }) -> {
-                        message = if (fresh.size < lines.size) "已跳过 ${lines.size - fresh.size} 条重复链接" else ""
-                        accepted()
-                        pump()
-                    }
-                }
-            }
+            val items = links.map { DirectTask(UUID.randomUUID().toString(), it) }
+            if (enqueueBatch(items, skipCompleted = false)) accepted()
         }
     }
 
@@ -182,10 +188,11 @@ internal class DownloadQueue(
             val completed = if (skipCompleted) files.completed.map { it.id.removePrefix("download:") } else emptyList()
             val candidates = withContext(Dispatchers.IO) {
                 val saved = completed.mapNotNullTo(hashSetOf()) { files.prefs.getString("$it:sourceHash", null) }
-                items.distinctBy { it.url }.filterNot { saved.isNotEmpty() && BatchSources.fingerprint(it.url) in saved }
+                val ids = completed.mapNotNullTo(hashSetOf()) { files.prefs.getString("$it:catalogId", null) }
+                items.filterNot { BatchSources.fingerprint(it.url) in saved ||
+                    it.batch?.label?.catalogId?.let(ids::contains) == true }
             }
-            val pending = tasks.mapTo(hashSetOf()) { it.url }
-            val fresh = candidates.filterNot { it.url in pending }
+            val fresh = uniqueTasks(tasks, candidates)
             when {
                 fresh.isEmpty() -> message = "所选曲目均已下载或已在队列中"
                 tasks.size + fresh.size > QUEUE_LIMIT -> message = "队列还可添加 ${QUEUE_LIMIT - tasks.size} 首，请减少选择"
@@ -271,6 +278,8 @@ internal class DownloadQueue(
                             .putString(task.id + ":sourceHash", BatchSources.fingerprint(task.url))
                         task.batch?.let { group ->
                             editor.putString(task.id + ":collection", group.name)
+                                .putString(task.id + ":group", group.id)
+                                .putString(task.id + ":catalogId", group.label.catalogId)
                                 .putInt(task.id + ":number", group.number)
                         }
                         editor.apply()
@@ -280,8 +289,14 @@ internal class DownloadQueue(
                     if (!save(remaining)) tasks = remaining
                 }
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    files.exports.process(song, manual = false)
-                    files.refreshSpace()
+                    finishing++
+                    try {
+                        files.exports.process(song, manual = false)
+                        files.refreshSpace()
+                    } finally {
+                        finishing--
+                        recheck()
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
