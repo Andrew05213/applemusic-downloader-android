@@ -1,4 +1,4 @@
-"""M9 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""M10 offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -469,6 +469,39 @@ def check_batches():
     passed("M3U picker, original order, selective enqueue, paused group after cold restart and group removal")
 
 
+def send_link(path):
+    result = shell("am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "text/plain",
+                   "--es", "android.intent.extra.TEXT", "https://music.apple.com/us/" + path, "-p", APP)
+    if "Status: ok" not in result:
+        raise RuntimeError(f"Failed to share collection: {result}")
+
+
+def check_shares():
+    # Reuse the synthetic three-song M3U from check_batches; no real account or web access.
+    shell("am", "force-stop", APP)
+    send_link("album/morning/123")
+    tap(screen("share-album", "Apple Music 专辑", "下载全部", "查看曲目", "音源库"), "下载全部")
+    tap(screen("share-library", "关联音源库", "选择清单"), "选择清单")
+    tap_picker("amdl.m3u", "amdl")
+    screen("share-linked", "已关联音源库", "下载全部", absent=("管理批次",))
+    send_link("playlist/summer/pl.123456")
+    tap(screen("share-playlist", "Apple Music 歌单", "已关联音源库", "下载全部"), "下载全部")
+    screen("share-unavailable", "此版本未配置歌单目录服务，可在下载页导入 M3U 歌单", absent=("管理批次",))
+    shell("am", "force-stop", APP)
+    result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.ShareDownloadsTest",
+                   "-e", "m10Share", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=100)
+    (OUT / "shares.txt").write_text(result)
+    print(result)
+    if not re.search(r"^OK \(1 test\)$", result, re.MULTILINE):
+        raise RuntimeError("Shared collection download test failed; see shares.txt")
+    shell("am", "force-stop", APP)
+    send_link("album/morning/123")
+    tap(screen("share-restored", "Apple Music 专辑", "已关联音源库"), "已关联音源库")
+    tap(screen("share-settings", "解除关联", "更换清单"), "解除关联")
+    screen("share-cleared", "音源库", absent=("已关联音源库",))
+    passed("Android Sharesheet, persisted M3U grant, offline catalog matching, ordered WAV downloads, deduplication and unlink")
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or shell("getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Requires a disposable GitHub-hosted emulator")
@@ -477,7 +510,7 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M9 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## M10 offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
         check_downloads()
@@ -490,6 +523,7 @@ def main():
         check_settings()
         check_motion()
         check_batches()
+        check_shares()
         events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
         if APP in events:
             raise RuntimeError("App crash or ANR in Android event log")

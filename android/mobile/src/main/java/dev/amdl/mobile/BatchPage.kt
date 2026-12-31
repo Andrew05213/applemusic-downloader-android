@@ -49,7 +49,7 @@ internal class BatchDraft(kind: BatchKind = BatchKind.PLAYLIST, name: String = "
     }
 }
 
-private class OpenPlaylist : ActivityResultContracts.OpenDocument() {
+internal class OpenPlaylist : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>) =
         super.createIntent(context, input).putExtra(DocumentsContract.EXTRA_INITIAL_URI,
             DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"))

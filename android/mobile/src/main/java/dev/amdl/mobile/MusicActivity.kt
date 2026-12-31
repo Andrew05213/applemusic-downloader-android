@@ -75,10 +75,22 @@ class MusicActivity : ComponentActivity() {
     val downloads by viewModels<Downloads>()
     private val account by viewModels<LiteAccountModel>()
 
+    private fun receive(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull() ?: return
+        SharedCollection.parse(text)?.let { downloads.incoming = it }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WrapperLiteRuntime.initialize(application)
         WrapperNative.attach(this)
+        if (savedInstanceState == null) receive(intent)
         enableEdgeToEdge()
         connectPlayer()
         setContent {
@@ -135,6 +147,7 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
         if (target == page) scope.launch { lists[target].animateScrollToItem(0) }
         page = target
     }
+    SourceSettings(downloads.shares)
     downloads.batch?.let { draft ->
         BatchPage(downloads, draft) { accepted ->
             downloads.batch = null
@@ -147,6 +160,24 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
             }
         }
         return
+    }
+    downloads.incoming?.let { share ->
+        LaunchedEffect(share) {
+            if (accountOpen) account.leave()
+            accountOpen = false
+            settingsOpen = false
+            expand(false)
+            downloads.shares.clearMessage()
+            downloads.address = share.link
+            downloads.incoming = null
+            page = 3
+        }
+    }
+    if (page == 3) {
+        val address = downloads.address
+        LaunchedEffect(page, address) {
+            if (SharedCollection.parse(address) != null) lists[3].scrollToItem(0)
+        }
     }
     if (accountOpen) {
         AccountPage(account, downloads) { accountOpen = false }

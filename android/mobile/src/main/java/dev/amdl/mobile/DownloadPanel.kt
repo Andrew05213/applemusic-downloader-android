@@ -46,16 +46,20 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
             OutputPreferences(files.exports)
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = LocalContentColor.current.copy(.08f))
             val input = model.address.trim()
+            val shares = model.shares
+            val collection = remember(input) { SharedCollection.parse(input) }
             val share = remember(input) {
                 !input.contains('\n') && (input.startsWith("https://music.apple.com/", true) ||
                     input.startsWith("music.apple.com/", true))
             }
-            OutlinedTextField(model.address, { model.address = it }, Modifier.fillMaxWidth(),
+            OutlinedTextField(model.address, { model.address = it; shares.clearMessage() }, Modifier.fillMaxWidth(),
+                enabled = !shares.busy,
                 shape = RoundedCornerShape(16.dp), maxLines = 4,
                 placeholder = { Text("粘贴分享链接或音频直链", style = MaterialTheme.typography.bodyMedium) },
                 leadingIcon = { Icon(Icons.Rounded.Link, null) },
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = LocalContentColor.current.copy(.12f)))
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (collection != null) SharePanel(model, collection, catalog)
+            else Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (share) "查看 Apple Music 曲目与试听" else "有权保存的 HTTPS 音频\n每行一条，单曲 ≤ 512 MiB",
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.62f))
                 Button({
@@ -70,15 +74,22 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                     Text(if (share) "查看曲目" else "加入队列")
                 }
             }
-            TextButton({
-                focus.clearFocus()
-                model.batch = BatchDraft(initial = if (share) "" else input)
-            }, Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(19.dp))
-                Text("批量下载", Modifier.padding(horizontal = 8.dp))
-                Text("专辑 / 歌单", color = LocalContentColor.current.copy(.65f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({
+                    focus.clearFocus()
+                    model.batch = BatchDraft(initial = if (share || collection != null) "" else input)
+                }, enabled = !shares.busy) {
+                    Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(19.dp))
+                    Text("批量下载", Modifier.padding(start = 6.dp))
+                }
+                TextButton({ focus.clearFocus(); shares.showLibrary = true }, enabled = !shares.busy) {
+                    Icon(if (shares.linked) Icons.Rounded.CheckCircle else Icons.Rounded.Folder, null, Modifier.size(18.dp))
+                    Text(if (shares.linked) "已关联音源库" else "音源库", Modifier.padding(start = 6.dp))
+                }
             }
-            if (queue.message.isNotBlank()) Text(queue.message, style = MaterialTheme.typography.bodySmall)
+            if (shares.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (shares.message.isNotBlank()) Text(shares.message, style = MaterialTheme.typography.bodySmall)
+            else if (queue.message.isNotBlank()) Text(queue.message, style = MaterialTheme.typography.bodySmall)
             if (model.message.isNotBlank()) Text(model.message, Modifier.padding(top = 8.dp))
         }
     }

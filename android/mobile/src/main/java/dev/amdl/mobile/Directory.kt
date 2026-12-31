@@ -7,7 +7,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 
 data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = false, val message: String? = null,
-                   val collection: String? = null, val playlist: Boolean = false)
+                   val collection: String? = null, val playlist: Boolean = false, val incomplete: Boolean = false,
+                   val origin: String? = null)
 
 class Directory(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("catalog", 0)
@@ -44,7 +45,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
         val region = country
         matches = Results(busy = term.isNotBlank())
         if (term.isNotBlank()) searchJob = viewModelScope.launch {
-            matches = fetch { Catalog.search(term, region) }
+            matches = fetch { Catalog.search(term, region).copy(origin = term) }
         }
     }
 

@@ -84,6 +84,8 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
         private set
     var message by mutableStateOf("")
         private set
+    internal val shares = ShareDownloads(app, direct, viewModelScope, { wrapperBusy })
+    internal var incoming by mutableStateOf<SharedCollection?>(null)
     var address by mutableStateOf("")
     internal var batch by mutableStateOf<BatchDraft?>(null)
 

@@ -213,9 +213,20 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                             Text(name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text("${kind.label} · ${found.songs.size} 首", color = dim, style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton({
-                            downloads.batch = BatchDraft(kind, name, found.songs.map { TrackLabel(it.title, it.artist) })
-                        }) { Text("批量下载") }
+                        Column(horizontalAlignment = Alignment.End) {
+                            val share = remember(found.origin) { found.origin?.let { SharedCollection.parse(it) } }
+                            if (share != null) Button({
+                                downloads.address = share.link
+                                navigate(3)
+                                downloads.shares.download(share, found) {
+                                    if (downloads.address == share.link) downloads.address = ""
+                                }
+                            }, enabled = downloads.ready && !downloads.wrapperBusy && !downloads.shares.busy,
+                                colors = ButtonDefaults.buttonColors(contentColor = Color.White)) { Text("下载全部") }
+                            TextButton({
+                                downloads.batch = BatchDraft(kind, name, found.songs.map { TrackLabel(it.title, it.artist) })
+                            }) { Text("批量下载") }
+                        }
                     }
                 }
                 tracks(dir.matches.songs)

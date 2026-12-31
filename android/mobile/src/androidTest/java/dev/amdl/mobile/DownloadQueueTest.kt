@@ -17,22 +17,21 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.FutureTask
 
-@RunWith(AndroidJUnit4::class)
-class DownloadQueueTest {
+abstract class OfflineQueueFixture {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val app = instrumentation.targetContext
-    private val wav = ByteBuffer.allocate(32044).order(ByteOrder.LITTLE_ENDIAN)
+    protected val app = instrumentation.targetContext
+    protected val wav = ByteBuffer.allocate(32044).order(ByteOrder.LITTLE_ENDIAN)
         .put("RIFF".toByteArray()).putInt(32036).put("WAVEfmt ".toByteArray())
         .putInt(16).putShort(1).putShort(1).putInt(16000).putInt(32000)
         .putShort(2).putShort(16).put("data".toByteArray()).putInt(32000).array()
 
-    private fun <T> main(block: () -> T): T {
+    protected fun <T> main(block: () -> T): T {
         val task = FutureTask<T> { block() }
         instrumentation.runOnMainSync(task)
         return task.get()
     }
 
-    private fun await(condition: () -> Boolean) {
+    protected fun await(condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + 20000
         while (SystemClock.elapsedRealtime() < deadline) {
             if (main(condition)) return
@@ -41,7 +40,7 @@ class DownloadQueueTest {
         fail("Queue did not reach expected state")
     }
 
-    private fun exercise(status: (Interceptor.Chain) -> Int, test: (DownloadQueue, File) -> Unit) {
+    protected fun exercise(status: (Interceptor.Chain) -> Int, test: (DownloadQueue, File) -> Unit) {
         val folder = File(app.cacheDir, UUID.randomUUID().toString())
         val snapshot = File(folder, "queue")
         val scope = MainScope()
@@ -60,7 +59,10 @@ class DownloadQueueTest {
             app.deleteSharedPreferences(folder.name)
         }
     }
+}
 
+@RunWith(AndroidJUnit4::class)
+class DownloadQueueTest : OfflineQueueFixture() {
     @Test fun manageGroupsAndRetryOnlyUnfinishedSongs() {
         val calls = CopyOnWriteArrayList<String>()
         exercise({ chain ->
@@ -247,5 +249,73 @@ class DownloadQueueTest {
             "服务器返回 HTTP 404")))
         val root = File(app.filesDir, "music").apply { mkdirs() }
         File(root, id + ".part").writeText("interrupted")
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class ShareDownloadsTest : OfflineQueueFixture() {
+    // Run only after the real system picker granted the fixture read access.
+    @Test fun sharedCollectionsFromPersistedLibrary() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("m10Share") == "true")
+        check(BuildConfig.M3_FIXTURE && app.packageName == "dev.amdl.mobile.fixture")
+        val calls = CopyOnWriteArrayList<String>()
+        exercise({ chain ->
+            check(chain.request().url.host == "example.org")
+            calls.add(chain.request().url.pathSegments.last())
+            200
+        }) { q, _ ->
+            val scope = MainScope()
+            try {
+                val album = requireNotNull(SharedCollection.parse("https://music.apple.com/us/album/morning/123"))
+                val playlist = requireNotNull(SharedCollection.parse("https://music.apple.com/us/playlist/summer/pl.123456"))
+                var lookups = 0
+                val shares = main {
+                    q.changeConcurrency(1)
+                    ShareDownloads(app, q, scope, { false }) { request ->
+                        lookups++
+                        if (request.album != null) {
+                            Catalog.fromLookup(request, org.json.JSONObject("""{"results":[
+                                {"wrapperType":"collection","collectionId":123,"collectionName":"Morning","trackCount":2},
+                                {"kind":"song","collectionId":123,"trackId":2,"artistName":"Studio","trackName":"Waves"},
+                                {"kind":"song","collectionId":123,"trackId":1,"artistName":"Studio","trackName":"Dawn"}]}"""))
+                        } else Catalog.playlist(request) { url ->
+                            if (url == request.url) org.json.JSONObject("""{"data":[{"id":"pl.123456","attributes":{"name":"Summer"}}]}""")
+                            else org.json.JSONObject("""{"data":[
+                                {"type":"songs","id":"1","attributes":{"name":"Dawn","artistName":"Studio"}},
+                                {"type":"songs","id":"3","attributes":{"name":"Forest","artistName":"Studio"}}]}""")
+                        }
+                    }
+                }
+                main {
+                    assertTrue(shares.linked)
+                    shares.download(album)
+                    shares.download(album)
+                }
+                await { !shares.busy && q.runningCount == 0 && q.tasks.isEmpty() }
+                assertEquals(1, lookups)
+                assertEquals(listOf("Waves.wav", "Dawn.wav"), calls)
+                main { shares.download(playlist) }
+                await { !shares.busy && q.runningCount == 0 && q.tasks.isEmpty() }
+                assertEquals(listOf("Waves.wav", "Dawn.wav", "Forest.wav"), calls)
+                assertEquals(3, main { q.files.completed.size })
+                val id = main { q.files.completed.first().id.removePrefix("download:") }
+                assertEquals("Summer", q.files.prefs.getString("$id:collection", null))
+                assertEquals(2, q.files.prefs.getInt("$id:number", 0))
+                main { shares.download(playlist) }
+                await { !shares.busy }
+                assertEquals(3, calls.size)
+                assertTrue(main { q.message.contains("均已下载") })
+                val before = calls.size
+                main {
+                    val unknown = Song("apple:us:99", "Unknown", "Studio", null, null, 0, null, true)
+                    shares.download(album, Results(listOf(unknown), collection = "Unknown"))
+                }
+                await { !shares.busy }
+                assertTrue(main { shares.message.contains("未匹配") })
+                assertEquals(before, calls.size)
+            } finally {
+                runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+            }
+        }
     }
 }

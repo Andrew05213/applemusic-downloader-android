@@ -65,6 +65,7 @@ object Catalog {
         val store = region(path[0])
         val item = path.last()
         if (path[1] == "playlist") {
+            if (link.queryParameterValues("i").isNotEmpty()) throw Failure(invalid)
             if (!Regex("""pl\.[A-Za-z0-9_-]{6,100}""").matches(item)) throw Failure(invalid)
             return Query(store, "https://api.music.apple.com/v1/catalog/$store/playlists/$item", playlist = item)
         }
@@ -77,7 +78,10 @@ object Catalog {
     }
 
     suspend fun search(text: String, country: String): Results = withContext(Dispatchers.IO) {
-        val request = query(text, country)
+        lookupCollection(query(text, country))
+    }
+
+    internal suspend fun lookupCollection(request: Query): Results = withContext(Dispatchers.IO) {
         if (request.playlist != null) {
             if (BuildConfig.TOKEN_SERVICE_URL.isBlank() || BuildConfig.M3_FIXTURE)
                 throw Failure("此版本未配置歌单目录服务，可在下载页导入 M3U 歌单")
@@ -85,7 +89,10 @@ object Catalog {
             ensureActive()
             return@withContext playlist(request) { url -> get(url, token) }
         }
-        val json = get(request.url)
+        fromLookup(request, get(request.url))
+    }
+
+    internal fun fromLookup(request: Query, json: JSONObject): Results {
         val matches = parse(request, json)
         if (matches.isEmpty() && request.album != null) {
             throw Failure("该地区的公开目录未返回专辑曲目，请粘贴单曲链接")
@@ -93,10 +100,13 @@ object Catalog {
         if (matches.isEmpty() && request.region == "cn") {
             throw Failure("中国大陆公开目录未返回歌曲，请粘贴单曲链接或手动切换地区")
         }
-        val album = request.album?.let {
-            json.optJSONArray("results")?.optJSONObject(0)?.optString("collectionName").orEmpty().ifBlank { "专辑 $it" }
-        }
-        Results(matches, collection = album)
+        val rows = json.optJSONArray("results")
+        val meta = rows?.optJSONObject(0)
+        val album = request.album?.let { meta?.optString("collectionName").orEmpty().ifBlank { "专辑 $it" } }
+        val declared = meta?.optInt("trackCount", 0) ?: 0
+        val incomplete = album != null && (declared > matches.size ||
+            (declared <= 0 && (rows?.length() ?: 0) >= 200))
+        return Results(matches, collection = album, incomplete = incomplete)
     }
 
     internal suspend fun playlist(request: Query, load: suspend (String) -> JSONObject): Results {
@@ -106,17 +116,25 @@ object Catalog {
         val title = info.optJSONObject("attributes")?.optString("name").orEmpty()
         val songs = mutableListOf<Song>()
         var offset = 0
+        var incomplete = false
         do {
             val page = load(request.url + "/tracks?limit=100&offset=$offset")
             val rows = page.optJSONArray("data") ?: throw Failure("无法识别歌单曲目")
-            if (rows.length() > 100) throw Failure("歌单分页异常")
-            songs.addAll(playlistRows(request.region, rows))
+            if (rows.length() > 100 || rows.length() + offset > QUEUE_LIMIT)
+                throw Failure("歌单过长或分页异常，请分批导入 M3U")
+            val tracks = playlistRows(request.region, rows)
+            val expected = (0 until rows.length()).count { rows.optJSONObject(it)?.optString("type") != "music-videos" }
+            if (tracks.size != expected) incomplete = true
+            songs.addAll(tracks)
             offset += rows.length()
-            if (page.optString("next").isBlank()) break
+            if (page.isNull("next") || page.optString("next").isBlank()) {
+                if ((page.optJSONObject("meta")?.optInt("total") ?: 0) > offset) incomplete = true
+                break
+            }
             if (rows.length() == 0 || offset >= QUEUE_LIMIT) throw Failure("歌单过长或分页异常，请分批导入 M3U")
         } while (true)
         if (songs.isEmpty()) throw Failure("歌单未返回可用歌曲")
-        return Results(songs, collection = title.ifBlank { "Apple Music 歌单" }, playlist = true)
+        return Results(songs, collection = title.ifBlank { "Apple Music 歌单" }, playlist = true, incomplete = incomplete)
     }
 
     // Preserve playlist order and repeated songs. Only the preview player receives sample URLs.

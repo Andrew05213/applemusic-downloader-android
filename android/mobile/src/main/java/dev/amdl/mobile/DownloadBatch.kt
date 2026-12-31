@@ -47,7 +47,7 @@ internal object BatchSources {
         return buffer.decodeToString(0, offset, throwOnInvalidSequence = true)
     }
 
-    fun parse(text: String, catalog: List<TrackLabel> = emptyList()): SourceList {
+    fun parse(text: String, catalog: List<TrackLabel> = emptyList(), library: Boolean = false): SourceList {
         validate(text.length <= MAX_BYTES && text.toByteArray().size <= MAX_BYTES) { "清单不能超过 2 MiB" }
         val tracks = mutableListOf<SourceTrack>()
         var name = ""
@@ -66,7 +66,8 @@ internal object BatchSources {
                 }
                 line.startsWith("#") -> Unit
                 else -> {
-                    validate(tracks.size < QUEUE_LIMIT) { "每批最多 $QUEUE_LIMIT 首，请拆分清单" }
+                    if (library) validate(tracks.size < 10000) { "音源库最多 10000 条" }
+                    else validate(tracks.size < QUEUE_LIMIT) { "每批最多 $QUEUE_LIMIT 首，请拆分清单" }
                     val url = audioLink(line)
                     validate(url != null && !line.any { it.isWhitespace() } &&
                         url.pathSegments.last().substringAfterLast('.').lowercase() !in setOf("m3u", "m3u8", "mpd", "pls")) {
