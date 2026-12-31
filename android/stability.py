@@ -60,6 +60,13 @@ def wait_for_launcher(tree):
     return False
 
 
+def anr_has_focus():
+    # Accessibility dumps lag behind the active window on a busy AVD.
+    # Never tap through an ANR. Only wait_for_launcher can dismiss a dialog.
+    focus = shell("dumpsys window | grep mCurrentFocus", check=False)
+    return "Application Not Responding" in focus
+
+
 def screen(name, *required, absent=(), interrupted_menu=None):
     labels = {}
     interrupted = False
@@ -83,6 +90,8 @@ def screen(name, *required, absent=(), interrupted_menu=None):
                             labels[label] = node.get("bounds")
                 if all(label in labels for label in required) and not any(label in labels for label in absent):
                     capture(name)
+                    if os.environ["API"] == "35" and anr_has_focus():
+                        continue
                     return labels
                 # A launcher dialog can appear between the previous dump and tap.
                 # Reopen only the named menu if it is still closed after dismissing it.
@@ -269,15 +278,24 @@ def check_downloads():
     passed("Parallel setting survives process restart, both themes render")
 
 
-def tap_picker(*labels):
+def tap_picker(*labels, interrupted_button=None):
     # Only the CI emulator's system document picker, scoped to the synthetic test directory.
     deadline = time.monotonic() + 22
+    interrupted = False
     while time.monotonic() < deadline:
         try:
             shell("uiautomator", "dump", "/sdcard/output-picker.xml", timeout=12)
             tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/output-picker.xml").stdout)
             if wait_for_launcher(tree):
+                interrupted = True
                 continue
+            if interrupted and interrupted_button:
+                controls = {n.get("text"): n.get("bounds") for n in tree.iter("node")
+                            if n.get("package") == APP and n.get("enabled") == "true"}
+                if interrupted_button in controls and not anr_has_focus():
+                    tap(controls, interrupted_button)
+                    interrupted = False
+                    continue
             for node in tree.iter("node"):
                 if node.get("package") not in ("com.google.android.documentsui", "com.android.documentsui", "android"):
                     continue
@@ -317,7 +335,7 @@ def check_output():
     tap(screen("quality", "ALAC 无损", "FLAC 无损", "MP3 · 320 kbps", "AAC-LC · 256 kbps",
                interrupted_menu="默认音质"), "FLAC 无损")
     tap(screen("flac", "FLAC 无损", "选择文件夹"), "选择文件夹")
-    tap_picker("amdl-exports")
+    tap_picker("amdl-exports", interrupted_button="选择文件夹")
     tap_picker("use this folder")
     tap_picker("allow")
     tap(screen("output-selected", "保存设置", "FLAC 无损"), "保存设置")
