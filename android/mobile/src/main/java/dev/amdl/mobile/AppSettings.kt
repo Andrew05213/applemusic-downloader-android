@@ -59,6 +59,15 @@ internal class AppSettings(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("appearance", 0)
     var appearance by mutableStateOf(Appearance.read(prefs))
         private set
+    val initialCoverLimit = (app as MusicApplication).initialCoverLimit
+    var coverLimit by mutableStateOf(CoverLimit.read(prefs.getInt("coverMiB", 0)))
+        private set
+
+    fun changeCoverLimit(value: CoverLimit) {
+        prefs.edit().putInt("coverMiB", value.mib).apply()
+        coverLimit = value
+    }
+
     var updateStatus by mutableStateOf("")
         private set
     var checking by mutableStateOf(false)

@@ -26,6 +26,12 @@ class SettingsTest {
         assertTrue(LyricSize.SMALL.scale < 1f && LyricSize.LARGE.scale > 1f)
     }
 
+    @Test fun invalidCacheLimitFallsBackToAutomatic() {
+        assertEquals(CoverLimit.AUTO, CoverLimit.read(-1))
+        assertEquals(CoverLimit.AUTO, CoverLimit.read(Int.MAX_VALUE))
+        for (limit in CoverLimit.entries) assertEquals(limit, CoverLimit.read(limit.mib))
+    }
+
     @Test fun releaseComparisonUsesNumericComponentsAndBuildType() {
         assertEquals("有新版本 v0.10.0", AndroidReleases.describe("0.9.9", "v0.10.0"))
         assertEquals("有新版本 0.3.0", AndroidReleases.describe("0.3.0-alpha.2", "0.3.0"))

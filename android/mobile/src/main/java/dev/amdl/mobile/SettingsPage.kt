@@ -64,7 +64,7 @@ internal fun SettingsPage(model: AppSettings, directory: Directory, queue: Downl
                 Box(Modifier.weight(1f).widthIn(max = 660.dp).fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().verticalScroll(if (about) aboutScroll else settingsScroll)
                         .padding(bottom = if (wide) 28.dp else 100.dp)) {
-                        if (about) AboutSettings(model, card)
+                        if (about) AboutSettings(model, card, queue, account)
                         else Preferences(model, directory, queue, account, library, card, showAccount, showDownloads)
                     }
                     if (!wide) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -209,6 +209,12 @@ private fun Preferences(model: AppSettings, directory: Directory, queue: Downloa
         }
     }
     SettingsGroup("本机数据", card) {
+        Choice(Icons.Rounded.Storage, "封面缓存上限", CoverLimit.entries, model.coverLimit,
+            { it.label }, model::changeCoverLimit)
+        if (model.coverLimit != model.initialCoverLimit) {
+            Text("下次冷启动时生效，当前为${model.initialCoverLimit.label}", Modifier.padding(horizontal = 18.dp),
+                style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.65f))
+        }
         CoverCache()
         var confirm by remember { mutableStateOf(false) }
         if (library.history.isNotEmpty()) SettingRow(Icons.Rounded.History, "清空最近播放",
@@ -218,6 +224,7 @@ private fun Preferences(model: AppSettings, directory: Directory, queue: Downloa
     }
 }
 
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 @Composable
 private fun CoverCache() {
     val loader = LocalContext.current.imageLoader
@@ -234,7 +241,8 @@ private fun CoverCache() {
                     loader.memoryCache?.clear()
                     disk?.clear()
                 }
-                "磁盘 " + bytesLabel(disk?.size ?: 0L)
+                if (disk == null) "未启用磁盘缓存"
+                else "磁盘 ${bytesLabel(disk.size)} / ${bytesLabel(disk.maxSize)}"
             }
         } catch (e: CancellationException) {
             throw e
