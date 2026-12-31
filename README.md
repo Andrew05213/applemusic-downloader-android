@@ -1,6 +1,6 @@
 <h1 align="center">Apple Music Downloader Android</h1>
 
-<p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲和播放本地音乐。支持并行下载、音频转换、自定义文件名和保存目录，无需 Root、Termux 或电脑常驻。</p>
+<p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲和播放本地音乐。支持并行下载、音频转换、同步歌词和后台播放，无需 Root、Termux 或电脑常驻。</p>
 
 <p align="center">
   <a href="https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml"><img alt="Android Verify" src="https://img.shields.io/github/actions/workflow/status/Andrew05213/applemusic-downloader-android/android-stability.yml?style=flat-square&amp;label=Android%20Verify&amp;labelColor=2B3245"></a>
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载与安装">下载与安装</a> · <a href="#界面与快速上手">界面与快速上手</a> · <a href="#功能">功能</a> · <a href="android/README.md">开发文档</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-native">Windows 版</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues">问题反馈</a>
+  <a href="#下载与安装">下载与安装</a> · <a href="#设置与状态">设置与状态</a> · <a href="#下载与导出">下载与导出</a> · <a href="#本地播放与系统控制">本地播放</a> · <a href="#功能">功能</a> · <a href="android/README.md">开发文档</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-native">Windows 版</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues">问题反馈</a>
 </p>
 
 ## 下载与安装
@@ -23,11 +23,35 @@
 | 开发预览版 | 浏览、试听、导入本地音乐和管理音频文件 | 见 [Android 客户端文档](android/README.md) |
 | 离线测试版 | 体验设置、下载队列、音频转换、文件导出和后台播放 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml) 中的 `offline-fixture` |
 
-离线测试包中的 `app.apk` 是测试应用，`tests.apk` 是自动化测试组件，`SHA256SUMS` 用于核对文件。测试包使用独立包名，不包含 Apple 专有库。无需登录即可体验本地播放。
+Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测试应用，`tests.apk` 是自动化测试组件，`SHA256SUMS` 用于核对文件。测试包使用独立包名，不包含 Apple 专有库。无需登录即可体验本地播放。
 
 ## 界面与快速上手
 
-以下截图来自 [M6 的 Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52806020643)，使用合成音频。点击图片可查看大图。
+以下截图来自 [M7 的 Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52890750846)，使用离线测试版和合成音频。点击图片可查看原图。
+
+### 设置与状态
+
+<p align="center">
+  <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="24%" alt="浅色设置页，分组显示账号、浏览地区、下载与外观选项"></a>
+  <a href="docs/screenshots/settings-dark.png"><img src="docs/screenshots/settings-dark.png" width="24%" alt="深色设置页，可切换外观和底栏滚动行为"></a>
+  <a href="docs/screenshots/lyrics-settings.png"><img src="docs/screenshots/lyrics-settings.png" width="24%" alt="大号歌词、宽松行距与模糊效果预览，下方显示封面缓存用量和上限"></a>
+  <a href="docs/screenshots/about.png"><img src="docs/screenshots/about.png" width="24%" alt="关于页显示应用版本、检查更新、反馈问题和导出诊断入口"></a>
+</p>
+
+点任一主页面右上角的齿轮进入「设置与状态」。关闭后回到原来的列表位置。想快速回到顶部，再点一次当前底栏标签即可。
+
+- **账号与下载**　查看账号状态、切换浏览地区或调整下载偏好。并行数、音质、文件名模板和保存目录与下载页共用。截图中的离线测试版不支持登录。
+- **外观与歌词**　可跟随系统或指定浅色、深色，也可关闭「滚动时收起底栏」。调整字号和行距时可直接预览效果，Android 12 及以上还可模糊远处歌词。
+- **本机数据**　封面缓存上限可选自动、64、256 或 512 MiB，修改后下次冷启动生效。清理封面缓存或最近播放会保留音乐文件和收藏。
+- **关于**　手动检查正式版更新、打开发布页、预览并导出诊断信息，或点群号复制到剪贴板。
+
+<details>
+<summary>查看横屏双栏设置</summary>
+
+<p align="center">
+  <a href="docs/screenshots/settings-wide.png"><img src="docs/screenshots/settings-wide.png" width="100%" alt="横屏设置页，左侧切换设置与关于，右侧管理账号、下载和外观"></a>
+</p>
+</details>
 
 ### 下载与导出
 
@@ -38,8 +62,8 @@
   <a href="docs/screenshots/queue-dark.png"><img src="docs/screenshots/queue-dark.png" width="24%" alt="深色模式下模拟的 HTTP 404 失败任务及重试、移除按钮"></a>
 </p>
 
-1. 打开「下载 → 下载偏好」。默认保留原格式，也可选择 ALAC、FLAC、MP3 320 kbps 或 AAC-LC 256 kbps。ALAC 和 FLAC 需要受支持的 16 或 24 位无损音源。
-2. 点击字段组合文件名。比如选用 FLAC，模板 `{tracknum:02d}. {artist} - {title}` 会生成类似 `03. 示例艺人 - 夏至.flac` 的文件名。扩展名自动添加。
+1. 从「设置」或「下载」打开「下载偏好」。默认保留原格式，也可选择 ALAC、FLAC、MP3 320 kbps 或 AAC-LC 256 kbps。ALAC 和 FLAC 需要受支持的 16 或 24 位无损音源。
+2. 点击字段组合文件名。比如选用 FLAC，模板 `{tracknum:02d}. {artist} - {title}` 会生成类似 `03. 示例艺人 - 夏至.flac` 的文件名。扩展名自动添加。点「恢复默认」可重置当前草稿，保存后生效。
 3. 点「选择文件夹」，在系统选择器中授权，再点「保存设置」。新完成的直链任务会自动另存到该目录，同名文件会追加序号。未选目录时，文件保留在应用内，可在「已下载」中点「导出文件」选择位置。
 4. 回到「下载」，粘贴有权保存的 HTTPS 音频直链，每行一条，点「加入队列」。右上角的「并行」可选 1–8 路，默认 3 路。图中的 HTTP 404 是模拟失败示例，遇到失效链接可移除任务后添加新链接。
 
@@ -73,7 +97,7 @@
 - **分享链接**　在下载页粘贴 Apple Music 单曲或专辑链接，点「查看曲目」进入公开目录浏览和试听。下载队列只接受音频直链。
 - **音质与存储**　设置变更适用于新完成的直链任务和手动导出。应用内保留原件和最近一次成功转换的版本，删除曲目不会删除已导出的副本。卸载前请先导出需要保留的音乐。[查看格式和模板字段](android/README.md#下载偏好)
 - **后台播放**　支持通知栏、锁屏和耳机按键控制。耳机或蓝牙音频设备断开时，播放器会按系统的音频输出变化提醒暂停。
-- **设置与状态**　点右上角齿轮，管理账号、浏览地区、下载偏好和封面缓存。外观可跟随系统，也可指定浅色或深色。支持调整底栏收起行为、歌词字号、行距和模糊效果。在「关于」中可手动检查正式版更新。[查看设置说明](android/README.md#设置与状态)
+- **设置与状态**　主题、歌词样式和底栏偏好保存在本机。升级时会沿用之前选定的浅色或深色。[查看设置说明](android/README.md#设置与状态)
 
 ## 参与开发
 
@@ -85,7 +109,7 @@ python3 fetch-auth.py
 gradle -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 ```
 
-[设置、下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)覆盖设置迁移、版本检查、账号状态、下载规则、文件名模板和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
+[设置、下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[设置与账号回归](.github/workflows/android-account.yml)覆盖设置迁移、版本检查、账号状态、下载规则、文件名模板和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
 
 欢迎通过 [GitHub Issues](https://github.com/Andrew05213/applemusic-downloader-android/issues) 反馈问题，加入交流 QQ 群（**1131277036**）讨论，或提交 Pull Request。反馈时请附应用版本、机型、Android 版本和复现步骤。请勿上传密码、验证码、令牌、会话文件或私人音乐。
 
