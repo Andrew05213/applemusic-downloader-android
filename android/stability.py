@@ -44,6 +44,22 @@ def capture(name):
     (OUT / f"{name}.png").write_bytes(png)
 
 
+def wait_for_launcher(tree):
+    # On fresh AVDs the launcher can time out while Android is optimizing apps.
+    # Only acknowledge this named system dialog, never an ANR for the fixture.
+    nodes = [n for n in tree.iter("node") if n.get("package") == "android"]
+    if not any(n.get("text", "").replace("’", "'") == "Pixel Launcher isn't responding" for n in nodes):
+        return False
+    for node in nodes:
+        if node.get("text") == "Wait" and node.get("enabled") == "true":
+            capture("launcher-timeout")
+            print("Waiting for the emulator's Pixel Launcher")
+            tap({"Wait": node.get("bounds")}, "Wait")
+            time.sleep(1)
+            return True
+    return False
+
+
 def screen(name, *required, absent=()):
     labels = {}
     deadline = time.monotonic() + 40
@@ -52,6 +68,8 @@ def screen(name, *required, absent=()):
             dump = shell("uiautomator", "dump", "/sdcard/stability.xml", timeout=15)
             if "dumped to" in dump:
                 tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/stability.xml").stdout)
+                if wait_for_launcher(tree):
+                    continue
                 labels = {}
                 for node in tree.iter("node"):
                     if node.get("package") != APP:
@@ -156,6 +174,8 @@ def tap_picker(*labels):
         try:
             shell("uiautomator", "dump", "/sdcard/output-picker.xml", timeout=12)
             tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/output-picker.xml").stdout)
+            if wait_for_launcher(tree):
+                continue
             for node in tree.iter("node"):
                 if node.get("package") not in ("com.google.android.documentsui", "com.android.documentsui", "android"):
                     continue

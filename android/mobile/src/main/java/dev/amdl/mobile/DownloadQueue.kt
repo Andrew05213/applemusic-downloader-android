@@ -161,11 +161,13 @@ internal class DownloadQueue(
             when {
                 fresh.isEmpty() -> message = "所选曲目均已下载或已在队列中"
                 tasks.size + fresh.size > QUEUE_LIMIT -> message = "队列还可添加 ${QUEUE_LIMIT - tasks.size} 首，请减少选择"
-                save(tasks + fresh) -> {
+                else -> return@withLock withContext(NonCancellable) {
+                    // The draft owner can close while the shared queue is writing its snapshot.
+                    if (!save(tasks + fresh)) return@withContext false
                     val skipped = items.size - fresh.size
                     message = "已加入 ${fresh.size} 首" + if (skipped > 0) " · 跳过 $skipped 首重复曲目" else ""
                     pump()
-                    return@withLock true
+                    true
                 }
             }
             false

@@ -1,6 +1,8 @@
 package dev.amdl.mobile
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -51,6 +53,35 @@ class BatchTest {
         assertThrows(BatchError::class.java) { BatchSources.read(ByteArray(BatchSources.MAX_BYTES + 1).inputStream()) }
         assertThrows(java.nio.charset.CharacterCodingException::class.java) {
             BatchSources.read(byteArrayOf(-1).inputStream())
+        }
+    }
+
+    @Test fun playlistPagesStayOnCatalogAndRejectStalledPagination() {
+        val query = Catalog.query("https://music.apple.com/us/playlist/pl.abc123", "jp")
+        val base = query.url
+        val info = JSONObject("""{"data":[{"id":"pl.abc123","attributes":{"name":"Evening"}}]}""")
+        val calls = mutableListOf<String>()
+        val result = runBlocking {
+            Catalog.playlist(query) { url ->
+                calls += url
+                when (url) {
+                    base -> info
+                    "$base/tracks?limit=100&offset=0" -> JSONObject("""{"next":"https://example.org/path",
+                        "data":[{"type":"music-videos"},{"id":"1","type":"songs","attributes":{"name":"Moon","artistName":"A"}}]}""")
+                    "$base/tracks?limit=100&offset=2" -> JSONObject("""{"data":[
+                        {"id":"2","type":"songs","attributes":{"name":"Sky","artistName":"A"}}]}""")
+                    else -> error("Unexpected page")
+                }
+            }
+        }
+        assertEquals(3, calls.size)
+        assertEquals(listOf("Moon", "Sky"), result.songs.map { it.title })
+        assertEquals("Evening", result.collection)
+        assertTrue(result.playlist)
+        assertThrows(Catalog.Failure::class.java) {
+            runBlocking {
+                Catalog.playlist(query) { if (it == base) info else JSONObject("""{"data":[],"next":"again"}""") }
+            }
         }
     }
 

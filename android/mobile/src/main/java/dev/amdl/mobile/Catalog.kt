@@ -83,21 +83,7 @@ object Catalog {
                 throw Failure("此版本未配置歌单目录服务，可在下载页导入 M3U 歌单")
             val token = DeveloperTokenService(BuildConfig.TOKEN_SERVICE_URL).fetch()
             ensureActive()
-            val info = get(request.url, token).optJSONArray("data")?.optJSONObject(0)
-            if (info?.optString("id") != request.playlist) throw Failure("未找到此歌单")
-            val title = info?.optJSONObject("attributes")?.optString("name").orEmpty()
-            val songs = mutableListOf<Song>()
-            var offset = 0
-            do {
-                val page = get(request.url + "/tracks?limit=100&offset=$offset", token)
-                val rows = page.optJSONArray("data") ?: throw Failure("无法识别歌单曲目")
-                songs.addAll(playlistRows(request.region, rows))
-                offset += rows.length()
-                if (page.optString("next").isBlank()) break
-                if (rows.length() == 0 || offset >= QUEUE_LIMIT) throw Failure("歌单过长或分页异常，请分批导入 M3U")
-            } while (true)
-            if (songs.isEmpty()) throw Failure("歌单未返回可用歌曲")
-            return@withContext Results(songs, collection = title.ifBlank { "Apple Music 歌单" }, playlist = true)
+            return@withContext playlist(request) { url -> get(url, token) }
         }
         val json = get(request.url)
         val matches = parse(request, json)
@@ -111,6 +97,26 @@ object Catalog {
             json.optJSONArray("results")?.optJSONObject(0)?.optString("collectionName").orEmpty().ifBlank { "专辑 $it" }
         }
         Results(matches, collection = album)
+    }
+
+    internal suspend fun playlist(request: Query, load: suspend (String) -> JSONObject): Results {
+        require(request.playlist != null)
+        val info = load(request.url).optJSONArray("data")?.optJSONObject(0)
+        if (info == null || info.optString("id") != request.playlist) throw Failure("未找到此歌单")
+        val title = info.optJSONObject("attributes")?.optString("name").orEmpty()
+        val songs = mutableListOf<Song>()
+        var offset = 0
+        do {
+            val page = load(request.url + "/tracks?limit=100&offset=$offset")
+            val rows = page.optJSONArray("data") ?: throw Failure("无法识别歌单曲目")
+            if (rows.length() > 100) throw Failure("歌单分页异常")
+            songs.addAll(playlistRows(request.region, rows))
+            offset += rows.length()
+            if (page.optString("next").isBlank()) break
+            if (rows.length() == 0 || offset >= QUEUE_LIMIT) throw Failure("歌单过长或分页异常，请分批导入 M3U")
+        } while (true)
+        if (songs.isEmpty()) throw Failure("歌单未返回可用歌曲")
+        return Results(songs, collection = title.ifBlank { "Apple Music 歌单" }, playlist = true)
     }
 
     // Preserve playlist order and repeated songs. Only the preview player receives sample URLs.

@@ -127,7 +127,11 @@ internal fun BatchDialog(model: Downloads, draft: BatchDraft, close: (Boolean) -
                                     Text((source?.number ?: i + 1).toString(), Modifier.width(36.dp), color = rose)
                                     Column(Modifier.weight(1f)) {
                                         Text(label.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        val sub = listOfNotNull(label.artist.takeIf { it.isNotBlank() }, source?.url?.host)
+                                        val origin = source?.url?.let { url ->
+                                            val file = url.pathSegments.last()
+                                            if (catalog.isNotEmpty() && file.isNotBlank()) "$file · ${url.host}" else url.host
+                                        }
+                                        val sub = listOfNotNull(label.artist.takeIf { it.isNotBlank() }, origin)
                                         if (sub.isNotEmpty()) Text(sub.joinToString(" · "), maxLines = 1,
                                             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                                             color = LocalContentColor.current.copy(.65f))
