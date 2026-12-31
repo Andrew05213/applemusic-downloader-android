@@ -109,8 +109,9 @@ internal fun DownloadHistory(files: DownloadFiles, play: (List<Song>, Int) -> Un
     var confirm by remember { mutableStateOf(false) }
     val completed = remember(files.completed) { files.completed.associateBy { it.id } }
     val records = remember(files.completed, files.records, mode, filter) {
+        val times = files.records.associate { it.id to it.time }
         val all = if (mode == 0) files.records else files.completed.map { song ->
-            files.record(song, files.records.firstOrNull { it.id == song.id }?.time ?: 0L)
+            files.record(song, times[song.id] ?: 0L)
         }
         all.filter { row -> listOf(row.title, row.artist, row.batch, row.album).any { it.contains(filter, true) } }
             .groupBy { when (mode) {

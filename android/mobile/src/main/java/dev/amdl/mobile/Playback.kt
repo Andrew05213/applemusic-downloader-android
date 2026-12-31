@@ -114,7 +114,8 @@ class Playback(app: Application) : AndroidViewModel(app), Player.Listener {
     }
 
     fun clearStreams() {
-        if (streams.isInitialized()) viewModelScope.launch(Dispatchers.IO) { streams.value.clear() }
+        val player = streams.value
+        viewModelScope.launch(Dispatchers.IO) { player.clear() }
     }
 
     private var segmentStart = 0

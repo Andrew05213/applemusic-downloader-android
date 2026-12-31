@@ -23,7 +23,7 @@ internal fun audioLink(text: String): HttpUrl? {
     return url.newBuilder().fragment(null).build().takeIf { it.toString().length <= 4096 }
 }
 
-internal class TransferError(message: String, val retryable: Boolean = false) : IOException(message)
+internal class TransferError(message: String, val retryable: Boolean = false, val resetPartial: Boolean = false) : IOException(message)
 internal fun Song.appleTrackId(): String? {
     if (!id.startsWith("apple:")) return null
     val value = id.substringAfterLast(':')
@@ -44,7 +44,7 @@ internal fun saveAudio(response: Response, temp: File, offset: Long = 0, progres
     if (append && (remaining <= 0 || start != temp.length() ||
             response.header("Content-Range") != "bytes $start-${length - 1}/$length" ||
             response.header("ETag") != response.request.header("If-Range") || response.header("ETag") == null))
-        throw TransferError("文件版本已变更，重新下载", true)
+        throw TransferError("文件版本已变更，重新下载", true, resetPartial = true)
     if (length > AUDIO_LIMIT) throw TransferError("音频超过 512 MiB")
     val directory = requireNotNull(temp.absoluteFile.parentFile)
     checkSpace(directory.usableSpace, remaining)

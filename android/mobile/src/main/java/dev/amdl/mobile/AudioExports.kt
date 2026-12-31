@@ -210,7 +210,12 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
         try {
             return serial.withLock {
                 val choice = settings
-                withContext(Dispatchers.IO) { block(prepare(song, choice)) }
+                val output = withContext(Dispatchers.IO) { prepare(song, choice) }
+                if (choice.quality != AudioQuality.SOURCE) {
+                    sizes[song.id] = withContext(Dispatchers.IO) { output.file.length() }
+                    results[song.id] = ExportResult(output.name)
+                }
+                withContext(Dispatchers.IO) { block(output) }
             }
         } catch (_: LinkageError) {
             throw TransferError("无法加载转换器")

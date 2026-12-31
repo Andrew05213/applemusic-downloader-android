@@ -163,6 +163,7 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
         var options by remember { mutableStateOf(false) }
         var link by remember { mutableStateOf("") }
         var original by remember { mutableStateOf(false) }
+        var format by remember { mutableStateOf("lrc") }
         val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             if (uri != null) scope.launch {
                 try {
@@ -181,6 +182,10 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
             try {
                 val bytes = online?.let { withContext(Dispatchers.IO) { TimedText.fetch(it, song) } }
                 lines = load(context, song.id, uri, bytes)
+                if (lines.isNotEmpty()) format = withContext(Dispatchers.IO) {
+                    val raw = lyricFile(context, song.id).openRead().use(Lrc::read)
+                    if (raw.decodeToString().removePrefix("\uFEFF").trimStart().startsWith("<")) "ttml" else "lrc"
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -227,7 +232,7 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
                         }
                         Row {
                             TextButton({ options = false; original = false; save.launch("lyrics.lrc") }) { Text("导出 LRC") }
-                            TextButton({ options = false; original = true; save.launch("lyrics.txt") }) { Text("导出原文") }
+                            TextButton({ options = false; original = true; save.launch("lyrics.$format") }) { Text("导出原文") }
                         }
                     }
                 }

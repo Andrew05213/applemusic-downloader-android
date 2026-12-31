@@ -23,7 +23,8 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
     fun record(song: Song, time: Long): DownloadRecord {
         val id = song.id.removePrefix("download:")
         val batch = prefs.getString("$id:collection", null).orEmpty()
-        val album = TrackTags.saved(prefs, id)["album"] ?: prefs.getString("$id:album", null) ?: batch
+        val album = TrackTags.saved(prefs, id)["album"] ?: prefs.getString("$id:album", null)
+            ?: batch.takeUnless { it.startsWith("单曲 · ") }.orEmpty()
         return DownloadRecord(song.id, song.title, song.artist, album, batch,
             prefs.getString("$id:group", null).orEmpty(), time, sizes[song.id] ?: 0)
     }
@@ -74,6 +75,8 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
         exports.results.remove(song.id)
         completed = completed.map { if (it.id != song.id) it else song.copy(title = fields["title"] ?: song.title,
             artist = fields["artist"] ?: song.artist, artwork = fields["art"] ?: song.artwork) }
+        val updated = completed.firstOrNull { it.id == song.id } ?: return
+        saveRecords(records.map { if (it.id == song.id) record(updated, it.time) else it })
     }
 
     suspend fun removed(song: Song) {

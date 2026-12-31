@@ -269,6 +269,7 @@ internal class DownloadQueue(
         state.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val target = File(files.root, task.id)
             val part = File(files.root, task.id + ".part")
+            var canResume = false
             try {
                 val song = transfer(task, part, target, state)
                 serial.withLock {
@@ -308,6 +309,7 @@ internal class DownloadQueue(
                 serial.withLock {
                     if (task !in tasks) return@withLock
                     val error = (e as? TransferError)?.message ?: "下载中断，请检查网络或可用空间"
+                    canResume = e is IOException && e !is SSLException && (e !is TransferError || e.retryable)
                     val low = error.startsWith("存储空间不足")
                     if (low) message = error
                     val failed = tasks.map { if (it != task) it else if (low) task.withStatus(paused = true)
@@ -317,7 +319,7 @@ internal class DownloadQueue(
             } finally {
                 state.call = null
                 withContext(NonCancellable) {
-                    val keep = tasks.any { it.id == task.id && it.failure == null }
+                    val keep = tasks.any { it.id == task.id && (it.failure == null || canResume) }
                     withContext(Dispatchers.IO) {
                         if (!keep || !File(files.root, part.name + ".etag").exists()) discard(task.id)
                     }
@@ -382,7 +384,7 @@ internal class DownloadQueue(
                 currentCoroutineContext().ensureActive()
                 if (attempt == 2 || e is SSLException || (e is TransferError && !e.retryable)) throw e
                 state.call = null
-                if (e is TransferError) withContext(Dispatchers.IO) { discard(task.id) }
+                if (e is TransferError && e.resetPartial) withContext(Dispatchers.IO) { discard(task.id) }
                 state.retryIn = if (attempt == 0) 2 else 5
                 while (state.retryIn > 0) {
                     delay(1000)

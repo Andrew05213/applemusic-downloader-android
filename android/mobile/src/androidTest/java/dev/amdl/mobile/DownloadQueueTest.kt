@@ -216,17 +216,27 @@ class DownloadQueueTest : OfflineQueueFixture() {
             }
             store.write(tasks)
             File(root, tasks[0].id).writeBytes(wav)
-            File(root, tasks[1].id + ".part").writeText("incomplete")
+            val offset = 4096
+            val etag = "\"fixture-v1\""
+            File(root, tasks[1].id + ".part").writeBytes(wav.copyOf(offset))
+            File(root, tasks[1].id + ".part.etag").writeText(etag)
+            val headers = CopyOnWriteArrayList<Headers>()
             val unrelated = File(root, "other.part").apply { writeText("untouched") }
             val files = DownloadFiles(root, app.getSharedPreferences(folder.name, 0), app.contentResolver)
             val client = OkHttpClient.Builder().addInterceptor { chain ->
                 calls.add(chain.request().url.pathSegments.last())
+                headers.add(chain.request().headers)
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                    .code(200).message("fixture").body(wav.toResponseBody("audio/wav".toMediaType())).build()
+                    .code(206).message("partial").header("ETag", etag)
+                    .header("Content-Range", "bytes $offset-${wav.lastIndex}/${wav.size}")
+                    .body(wav.copyOfRange(offset, wav.size).toResponseBody("audio/wav".toMediaType())).build()
             }.build()
             val q = main { DownloadQueue(files, store, client, scope) }
             await { q.ready && q.runningCount == 0 && files.completed.size == 2 }
             assertEquals(listOf("pending.wav"), calls)
+            assertEquals("bytes=$offset-", headers.single()["Range"])
+            assertEquals(etag, headers.single()["If-Range"])
+            assertArrayEquals(wav, File(root, tasks[1].id).readBytes())
             assertEquals(tasks.drop(2).map { it.id }, store.read().map { it.id })
             assertTrue(main { q.tasks.last().paused })
             assertEquals("untouched", unrelated.readText())
