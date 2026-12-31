@@ -151,6 +151,9 @@ def check_downloads():
     queue = screen("downloads", "加入队列", "Summer", "服务器返回 HTTP 404", "重试", "移除")
     if ".part" in shell("run-as", APP, "ls", "files/music"):
         raise RuntimeError("Interrupted transfer left a partial file")
+    tap(queue, "下载历史与文件")
+    tap(screen("file-history", "下载历史与文件", "批次", "专辑", "艺人", "返回"), "返回")
+    queue = screen("queue-restored", "并行 3", "Summer")
     tap(queue, "并行 3")
     tap(screen("parallel-menu", "2 路", "3 路（默认）"), "2 路")
     tap(screen("parallel", "并行 2", "切换外观"), "切换外观")
@@ -562,7 +565,7 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M11 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## Android offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
         check_downloads()

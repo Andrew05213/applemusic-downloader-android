@@ -17,6 +17,24 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
     var available by mutableLongStateOf(0L)
         private set
 
+    var records by mutableStateOf(emptyList<DownloadRecord>())
+        private set
+
+    fun record(song: Song, time: Long): DownloadRecord {
+        val id = song.id.removePrefix("download:")
+        val batch = prefs.getString("$id:collection", null).orEmpty()
+        val album = TrackTags.saved(prefs, id)["album"] ?: prefs.getString("$id:album", null) ?: batch
+        return DownloadRecord(song.id, song.title, song.artist, album, batch,
+            prefs.getString("$id:group", null).orEmpty(), time, sizes[song.id] ?: 0)
+    }
+
+    private fun saveRecords(next: List<DownloadRecord>) {
+        records = next.take(500)
+        prefs.edit().putString("records", DownloadRecord.encode(records)).apply()
+    }
+
+    fun clearRecords() = saveRecords(emptyList())
+
     suspend fun load() {
         val tracks = withContext(Dispatchers.IO) {
             check(root.isDirectory || root.mkdirs())
@@ -29,6 +47,11 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
         completed = tracks.map { it.first }
         exports.restore(completed)
         sizes = tracks.associate { it.first.id to it.second }
+        val saved = prefs.getString("records", null)
+        if (saved != null) records = DownloadRecord.decode(saved)
+        else saveRecords(withContext(Dispatchers.IO) {
+            completed.take(500).map { record(it, File(root, it.id.removePrefix("download:")).lastModified()) }
+        })
         refreshSpace()
     }
 
@@ -40,6 +63,7 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
         val size = withContext(Dispatchers.IO) { File(root, song.id.removePrefix("download:")).length() }
         sizes = sizes + (song.id to size)
         completed = listOf(song) + completed
+        saveRecords(listOf(record(song, System.currentTimeMillis())) + records.filterNot { it.id == song.id })
         refreshSpace()
     }
 
@@ -81,6 +105,10 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
                 "audio/mpeg" -> "mp3"
                 "audio/wav", "audio/x-wav" -> "wav"
                 else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            }
+            reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let {
+                if (prefs.getString(destination.name + ":album", null) != it)
+                    prefs.edit().putString(destination.name + ":album", it).apply()
             }
             val edits = TrackTags.saved(prefs, destination.name)
             return Song("download:" + destination.name, edits["title"] ?: title.take(150), edits["artist"] ?: artist.take(150), artwork,

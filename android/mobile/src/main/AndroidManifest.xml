@@ -15,6 +15,10 @@
         <activity android:name="dev.amdl.wrapper.ActivityAuthorizer$ResultActivity" android:exported="false" />
         <service android:name="dev.amdl.wrapper.lite.WrapperLiteService"
             android:process=":engine" android:exported="false" />
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.share" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+        </provider>
         <service android:name=".TransferService" android:foregroundServiceType="dataSync" android:exported="false" />
         <service android:name=".PlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback">

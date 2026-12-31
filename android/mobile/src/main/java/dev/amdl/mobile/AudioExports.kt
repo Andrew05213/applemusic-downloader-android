@@ -204,6 +204,19 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
         }
     }
 
+    suspend fun <T> useOutput(song: Song, block: (ExportFile) -> T): T {
+        check(song.id !in pending)
+        pending[song.id] = true
+        try {
+            return serial.withLock {
+                val choice = settings
+                withContext(Dispatchers.IO) { block(prepare(song, choice)) }
+            }
+        } catch (_: LinkageError) {
+            throw TransferError("无法加载转换器")
+        } finally { pending.remove(song.id) }
+    }
+
     suspend fun writePicked(output: ExportFile, uri: Uri) {
         withContext(Dispatchers.IO) { copy(output, uri) }
     }

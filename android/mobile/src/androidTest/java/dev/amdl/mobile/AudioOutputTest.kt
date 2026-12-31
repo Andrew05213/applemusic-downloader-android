@@ -83,6 +83,20 @@ class AudioOutputTest {
             tone(source, 16)
             val files = DownloadFiles(root, prefs, app.contentResolver)
             val song = files.inspect(source, source)
+            val original = ExportFile(source, "Summer.wav", "audio/wav")
+            val share = shareMusic(app, original)
+            val shared = requireNotNull(share.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
+            assertEquals("content", shared.scheme)
+            assertEquals(app.packageName + ".share", shared.authority)
+            assertTrue(share.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+            val resolver = app.contentResolver
+            assertArrayEquals(source.readBytes(), resolver.openInputStream(shared)!!.use { it.readBytes() })
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val published = publishMusic(app, original, song)
+                try {
+                    assertArrayEquals(source.readBytes(), resolver.openInputStream(published)!!.use { it.readBytes() })
+                } finally { resolver.delete(published, null, null) }
+            }
             runBlocking(Dispatchers.Main) {
                 files.exports.configure(OutputSettings(AudioQuality.FLAC, "{artist} - {title} [{codec}]"))
                 files.exports.process(song, manual = false)

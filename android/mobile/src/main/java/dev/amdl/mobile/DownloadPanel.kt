@@ -41,6 +41,7 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                     Text("占用 ${bytesLabel(files.sizes.values.sum() + files.exports.sizes.values.sum())} · 可用 ${bytesLabel(files.available)}",
                         style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.62f))
                 }
+                DownloadHistory(files, play)
                 ParallelMenu(queue)
             }
             OutputPreferences(files.exports)

@@ -8,6 +8,14 @@ import org.junit.Test
 import java.io.File
 
 class DownloadTest {
+    @Test fun historyRetainsBatchDetailsButNeverSourceLocations() {
+        val items = List(550) { DownloadRecord("download:$it", "Song $it", "Artist", "Album", "Mix", "group", 100L, 12L) }
+        val text = DownloadRecord.encode(items)
+        assertEquals(items.take(500), DownloadRecord.decode(text))
+        assertFalse(text.contains("source"))
+        assertTrue(DownloadRecord.decode("invalid").isEmpty())
+    }
+
     @Test fun streamKeysDoNotExposeTemporaryLinks() {
         val url = "https://example.org/song.mp3?signature=private"
         val track = BatchSources.parse(url).tracks.single().stream()
