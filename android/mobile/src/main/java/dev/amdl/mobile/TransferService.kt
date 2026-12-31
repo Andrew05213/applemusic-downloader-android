@@ -26,6 +26,8 @@ internal class NetworkGate(private val app: Application, private val queue: Down
             (!wifi || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
     }
 
+    fun stopped() { starting = false }
+
     fun keepAlive(pending: Boolean) {
         if (!pending) starting = false
         if (!pending || starting) return
@@ -104,6 +106,7 @@ class TransferService : Service() {
     }
 
     override fun onDestroy() {
+        queue.serviceStopped()
         scope.cancel()
         super.onDestroy()
     }

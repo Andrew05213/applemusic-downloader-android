@@ -119,6 +119,15 @@ def install_and_test_audio():
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
     shell("cmd", "package", "compile", "-m", "speed", "-f", APP, timeout=120)
     check_output()
+    shell("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    transfers = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.TransferIntegrationTest",
+                      APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=120)
+    (OUT / "transfers.txt").write_text(transfers)
+    print(transfers)
+    if not re.search(r"^OK \(3 tests\)$", transfers, re.MULTILINE):
+        raise RuntimeError("Transfer integration failed; see transfers.txt")
+    passed("Offline foreground actions, Android TTML parser and Media3 cache hit/eviction")
+    shell("am", "force-stop", APP)
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.PlaybackTest",
                    "-e", "m5SystemUi", "true",
                    APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=240)

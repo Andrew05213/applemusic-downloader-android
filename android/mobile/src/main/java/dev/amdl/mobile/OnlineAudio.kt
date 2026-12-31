@@ -21,16 +21,18 @@ internal fun SourceTrack.stream(): Song {
 // Only explicitly supplied, cacheable progressive audio enters this source.
 // The platform player continues to handle local files and uncached previews.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class OnlineAudio(app: Application) {
+internal class OnlineAudio(app: Application,
+    client: OkHttpClient = OkHttpClient.Builder().followRedirects(false).build()) {
     private val db = StandaloneDatabaseProvider(app)
     private val cache = SimpleCache(app.cacheDir.resolve("stream-audio"),
         LeastRecentlyUsedCacheEvictor(128L * 1024 * 1024), db)
-    private val upstream = OkHttpDataSource.Factory(OkHttpClient.Builder().followRedirects(false).build())
+    private val upstream = OkHttpDataSource.Factory(client)
         .setContentTypePredicate { type ->
             type?.startsWith("audio/", true) == true || type?.startsWith("application/octet-stream", true) == true
         }
-    private val factory = ProgressiveMediaSource.Factory(CacheDataSource.Factory().setCache(cache)
-        .setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR))
+    internal val dataSource = CacheDataSource.Factory().setCache(cache)
+        .setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    private val factory = ProgressiveMediaSource.Factory(dataSource)
 
     fun source(item: MediaItem, key: String) =
         factory.createMediaSource(item.buildUpon().setCustomCacheKey(key).build())

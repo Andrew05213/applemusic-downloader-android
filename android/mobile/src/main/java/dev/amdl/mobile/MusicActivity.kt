@@ -81,6 +81,11 @@ class MusicActivity : ComponentActivity() {
         SharedCollection.parse(text)?.let { downloads.incoming = it }
     }
 
+    override fun onResume() {
+        super.onResume()
+        downloads.direct.recheck()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receive(intent)

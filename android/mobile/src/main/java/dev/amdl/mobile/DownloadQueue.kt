@@ -89,6 +89,8 @@ internal class DownloadQueue(
     var serviceWarning by mutableStateOf("")
     private val gate = app?.let { NetworkGate(it, this) }
 
+    fun serviceStopped() { gate?.stopped() }
+
     fun toggleWifi() {
         wifiOnly = !wifiOnly
         files.prefs.edit().putBoolean("wifi", wifiOnly).apply()
@@ -270,7 +272,7 @@ internal class DownloadQueue(
             try {
                 val song = transfer(task, part, target, state)
                 serial.withLock {
-                    if (task !in tasks) return@withLock
+                    if (task !in tasks) return@launch
                     withContext(Dispatchers.IO) {
                         if (target.exists() || !part.renameTo(target)) throw TransferError("文件保存失败，请检查存储空间")
                         val editor = files.prefs.edit().putString(task.id, song.title)
