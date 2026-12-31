@@ -6,7 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 
-data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = false, val message: String? = null)
+data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = false, val message: String? = null,
+                   val collection: String? = null, val playlist: Boolean = false)
 
 class Directory(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("catalog", 0)
@@ -34,7 +35,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
         chartJob?.cancel()
         val region = country
         charts = Results(busy = true)
-        chartJob = viewModelScope.launch { charts = fetch { Catalog.discover(region) } }
+        chartJob = viewModelScope.launch { charts = fetch { Results(Catalog.discover(region)) } }
     }
 
     fun search() {
@@ -47,10 +48,10 @@ class Directory(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun fetch(request: suspend () -> List<Song>): Results {
+    private suspend fun fetch(request: suspend () -> Results): Results {
         val result = try {
             val tracks = request()
-            if (tracks.isEmpty()) Results(message = "当前地区没有匹配的歌曲") else Results(tracks)
+            if (tracks.songs.isEmpty()) Results(message = "当前地区没有匹配的歌曲") else tracks
         } catch (e: CancellationException) {
             throw e
         } catch (e: Catalog.Failure) {

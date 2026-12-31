@@ -130,7 +130,11 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
             try { AudioConverter.probe(source) } catch (_: TransferError) { null } catch (_: LinkageError) { null }
         } else AudioConverter.probe(source)
         val codec = quality.codec.ifEmpty { info?.codec ?: ext }
-        val fields = tags(source, song, codec) + info?.tags.orEmpty().filterKeys { it != "codec" }
+        val fallback = buildMap {
+            prefs.getString("$id:collection", null)?.let { put("album", it) }
+            prefs.getInt("$id:number", 0).takeIf { it > 0 }?.let { put("tracknum", it.toString()) }
+        }
+        val fields = fallback + tags(source, song, codec) + info?.tags.orEmpty().filterKeys { it != "codec" }
         val name = OutputNaming.render(choice.pattern, fields, ext)
         val subfolder = OutputNaming.folder(choice.folder, fields + ("id" to id))
         val mime = when (ext) {

@@ -201,7 +201,23 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     item { Heading("本地音乐") }
                     tracks(results)
                 }
-                if (dir.matches.songs.isNotEmpty()) item { Heading("Apple Music") }
+                val found = dir.matches
+                if (found.songs.isNotEmpty()) item {
+                    val name = found.collection
+                    if (name == null) Heading("Apple Music")
+                    else Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Cover(found.songs.first(), Modifier.size(52.dp))
+                        val kind = if (found.playlist) BatchKind.PLAYLIST else BatchKind.ALBUM
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("${kind.label} · ${found.songs.size} 首", color = dim, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton({
+                            downloads.batch = BatchDraft(kind, name, found.songs.map { TrackLabel(it.title, it.artist) })
+                        }) { Text("批量下载") }
+                    }
+                }
                 tracks(dir.matches.songs)
             }
         }

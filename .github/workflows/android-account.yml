@@ -1,7 +1,7 @@
 name: Android account checks
 on:
   push:
-    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads, codex/android-m7-settings, codex/android-m8-artwork]
+    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads, codex/android-m7-settings, codex/android-m8-artwork, codex/android-m9-batches]
   pull_request:
     paths:
       - 'android/mobile/**'
@@ -44,6 +44,8 @@ jobs:
             --tests 'dev.amdl.wrapper.lite.LiteAccountModelTest' \
             --tests 'dev.amdl.mobile.ArtworkAndExportTest' \
             --tests 'dev.amdl.mobile.SettingsTest' \
+            --tests 'dev.amdl.mobile.BatchTest' \
+            --tests 'dev.amdl.mobile.CatalogTest' \
             --tests 'dev.amdl.mobile.DownloadTest' \
             --tests 'dev.amdl.mobile.CloudLibraryTest' \
             --tests 'dev.amdl.mobile.DeveloperTokenServiceTest'
@@ -53,7 +55,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
           folder = Path("mobile/build/test-results/testDebugUnitTest")
-          for suite in ("mobile.ArtworkAndExportTest", "mobile.SettingsTest", "mobile.DownloadTest", "wrapper.lite.LiteAccountModelTest", "mobile.CloudLibraryTest", "mobile.DeveloperTokenServiceTest"):
+          for suite in ("mobile.BatchTest", "mobile.CatalogTest", "mobile.ArtworkAndExportTest", "mobile.SettingsTest", "mobile.DownloadTest", "wrapper.lite.LiteAccountModelTest", "mobile.CloudLibraryTest", "mobile.DeveloperTokenServiceTest"):
               report = ElementTree.parse(folder / f"TEST-dev.amdl.{suite}.xml").getroot()
               counts = {name: int(report.attrib[name]) for name in ("tests", "skipped", "errors", "failures")}
               print(suite, counts)

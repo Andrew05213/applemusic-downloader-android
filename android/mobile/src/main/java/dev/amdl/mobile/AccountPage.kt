@@ -15,7 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun AccountPage(model: AccountController, close: () -> Unit) {
+internal fun AccountPage(model: AccountController, downloads: Downloads, close: () -> Unit) {
     val margin = Grid.current.margin
     val playlists = model.playlists
     val songs = model.songs
@@ -99,6 +99,14 @@ internal fun AccountPage(model: AccountController, close: () -> Unit) {
                             Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = rose)
                             Text(list.name, Modifier.weight(1f).padding(horizontal = 12.dp))
                             Icon(Icons.Rounded.ChevronRight, "查看歌单")
+                        }
+                    }
+                    model.playlist?.let { list ->
+                        if (songs.isNotEmpty() && !model.fetching) item {
+                            TextButton({
+                                downloads.batch = BatchDraft(BatchKind.PLAYLIST, list.name,
+                                    songs.map { TrackLabel(it.title, it.artist) })
+                            }) { Text("批量下载 · ${songs.size} 首") }
                         }
                     }
                     items(songs) { song ->

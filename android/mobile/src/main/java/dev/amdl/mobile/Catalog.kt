@@ -2,6 +2,7 @@ package dev.amdl.mobile
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -36,7 +37,8 @@ object Catalog {
             .callTimeout(12, TimeUnit.SECONDS).build()
     }
 
-    internal data class Query(val region: String, val url: String, val track: String? = null, val album: String? = null)
+    internal data class Query(val region: String, val url: String, val track: String? = null, val album: String? = null,
+                              val playlist: String? = null)
 
     private fun region(country: String): String {
         if (!countryCode.matches(country)) throw Failure("地区代码无效")
@@ -47,7 +49,7 @@ object Catalog {
 
     internal fun query(input: String, country: String): Query {
         val text = input.trim()
-        val invalid = "请粘贴 Apple Music 的歌曲或专辑链接"
+        val invalid = "请粘贴 Apple Music 单曲、专辑或歌单链接"
         if (text.length !in 1..2048) throw Failure("请检查搜索内容长度")
         if (!text.contains("://") && !text.startsWith("music.apple.com/", true)) {
             if (text.length > 200) throw Failure("请输入不超过 200 字的关键词")
@@ -59,9 +61,13 @@ object Catalog {
         if (link == null || !link.isHttps || link.host != "music.apple.com" || link.port != 443 ||
             link.username.isNotEmpty() || link.password.isNotEmpty()) throw Failure(invalid)
         val path = link.pathSegments.dropLastWhile { it.isEmpty() }
-        if (path.size !in 3..4 || path[1] !in setOf("album", "song")) throw Failure(invalid)
+        if (path.size !in 3..4 || path[1] !in setOf("album", "song", "playlist")) throw Failure(invalid)
         val store = region(path[0])
         val item = path.last()
+        if (path[1] == "playlist") {
+            if (!Regex("""pl\.[A-Za-z0-9_-]{6,100}""").matches(item)) throw Failure(invalid)
+            return Query(store, "https://api.music.apple.com/v1/catalog/$store/playlists/$item", playlist = item)
+        }
         val tracks = link.queryParameterValues("i")
         if (!numericId.matches(item) || tracks.size > 1 ||
             tracks.any { it == null || !numericId.matches(it) }) throw Failure(invalid)
@@ -70,16 +76,57 @@ object Catalog {
         else Query(store, lookup(store, item) + "&entity=song&limit=200", album = item)
     }
 
-    suspend fun search(text: String, country: String): List<Song> = withContext(Dispatchers.IO) {
+    suspend fun search(text: String, country: String): Results = withContext(Dispatchers.IO) {
         val request = query(text, country)
-        val matches = parse(request, get(request.url))
+        if (request.playlist != null) {
+            if (BuildConfig.TOKEN_SERVICE_URL.isBlank() || BuildConfig.M3_FIXTURE)
+                throw Failure("此版本未配置歌单目录服务，可在下载页导入 M3U 歌单")
+            val token = DeveloperTokenService(BuildConfig.TOKEN_SERVICE_URL).fetch()
+            ensureActive()
+            val info = get(request.url, token).optJSONArray("data")?.optJSONObject(0)
+            if (info?.optString("id") != request.playlist) throw Failure("未找到此歌单")
+            val title = info?.optJSONObject("attributes")?.optString("name").orEmpty()
+            val songs = mutableListOf<Song>()
+            var offset = 0
+            do {
+                val page = get(request.url + "/tracks?limit=100&offset=$offset", token)
+                val rows = page.optJSONArray("data") ?: throw Failure("无法识别歌单曲目")
+                songs.addAll(playlistRows(request.region, rows))
+                offset += rows.length()
+                if (page.optString("next").isBlank()) break
+                if (rows.length() == 0 || offset >= QUEUE_LIMIT) throw Failure("歌单过长或分页异常，请分批导入 M3U")
+            } while (true)
+            if (songs.isEmpty()) throw Failure("歌单未返回可用歌曲")
+            return@withContext Results(songs, collection = title.ifBlank { "Apple Music 歌单" }, playlist = true)
+        }
+        val json = get(request.url)
+        val matches = parse(request, json)
         if (matches.isEmpty() && request.album != null) {
             throw Failure("该地区的公开目录未返回专辑曲目，请粘贴单曲链接")
         }
         if (matches.isEmpty() && request.region == "cn") {
             throw Failure("中国大陆公开目录未返回歌曲，请粘贴单曲链接或手动切换地区")
         }
-        matches
+        val album = request.album?.let {
+            json.optJSONArray("results")?.optJSONObject(0)?.optString("collectionName").orEmpty().ifBlank { "专辑 $it" }
+        }
+        Results(matches, collection = album)
+    }
+
+    // Preserve playlist order and repeated songs. Only the preview player receives sample URLs.
+    internal fun playlistRows(country: String, rows: JSONArray): List<Song> = buildList {
+        for (i in 0 until rows.length()) {
+            val item = rows.optJSONObject(i) ?: continue
+            if (item.optString("type") != "songs") continue
+            val attrs = item.optJSONObject("attributes") ?: continue
+            val art = attrs.optJSONObject("artwork")?.optString("url")?.replace("{w}", "600")?.replace("{h}", "600")
+            val preview = attrs.optJSONArray("previews")?.optJSONObject(0)?.optString("url")
+            val data = JSONObject().put("trackId", item.optString("id")).put("trackName", attrs.optString("name"))
+                .put("artistName", attrs.optString("artistName")).put("trackViewUrl", attrs.optString("url"))
+                .put("trackTimeMillis", attrs.optLong("durationInMillis")).put("previewUrl", preview)
+                .put("artworkUrl100", art)
+            row(data, country, false)?.let { add(it) }
+        }
     }
 
     suspend fun discover(country: String): List<Song> = withContext(Dispatchers.IO) {
@@ -141,9 +188,14 @@ object Catalog {
         return rows(feed.optJSONArray("results"), 25) { row(it, store, true) }
     }
 
-    private suspend fun get(url: String): JSONObject {
+    private suspend fun get(url: String, developerToken: String? = null): JSONObject {
         val raw = suspendCancellableCoroutine<String> { result ->
-            val call = client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+            val builder = Request.Builder().url(url).header("Accept", "application/json")
+            if (developerToken != null) {
+                require(url.startsWith("https://api.music.apple.com/v1/catalog/"))
+                builder.header("Authorization", "Bearer $developerToken")
+            }
+            val call = client.newCall(builder.build())
             result.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {

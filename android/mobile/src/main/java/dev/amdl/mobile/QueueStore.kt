@@ -15,11 +15,15 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal const val QUEUE_LIMIT = 50
+internal const val QUEUE_LIMIT = 500
 internal fun uuid(name: String) = runCatching { UUID.fromString(name).toString() == name }.getOrDefault(false)
 
-internal class DirectTask(val id: String, val url: HttpUrl, val failure: String? = null, val paused: Boolean = false) {
-    val title = url.pathSegments.last().substringBeforeLast('.').take(100).ifBlank { "下载的音乐" }
+internal class DirectTask(val id: String, val url: HttpUrl, val failure: String? = null, val paused: Boolean = false,
+                          val batch: BatchTrack? = null) {
+    val title = batch?.label?.title ?: url.pathSegments.last().substringBeforeLast('.').take(100).ifBlank { "下载的音乐" }
+
+    // Keep identity equality: a cancelled transfer cannot publish after a quick resume.
+    fun withStatus(paused: Boolean = false, failure: String? = null) = DirectTask(id, url, failure, paused, batch)
 }
 
 // Signed URLs can contain private query parameters. Encrypt the entire snapshot, including filenames.
@@ -50,7 +54,8 @@ internal class QueueStore(file: File) {
             val id = row.getString("id")
             require(uuid(id))
             DirectTask(id, requireNotNull(audioLink(row.getString("url"))),
-                row.optString("failure").takeIf { it.isNotEmpty() }, row.optBoolean("paused"))
+                row.optString("failure").takeIf { it.isNotEmpty() }, row.optBoolean("paused"),
+                row.optJSONObject("batch")?.let { BatchTrack.decode(it) })
         }
     }
 
@@ -62,7 +67,8 @@ internal class QueueStore(file: File) {
         }
         val rows = JSONArray()
         tasks.forEach {
-            rows.put(JSONObject().put("id", it.id).put("url", it.url.toString()).put("failure", it.failure).put("paused", it.paused))
+            rows.put(JSONObject().put("id", it.id).put("url", it.url.toString()).put("failure", it.failure).put("paused", it.paused)
+                .put("batch", it.batch?.encode()))
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)

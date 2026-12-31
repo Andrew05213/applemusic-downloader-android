@@ -61,6 +61,49 @@ class DownloadQueueTest {
         }
     }
 
+    @Test fun manageGroupsAndRetryOnlyUnfinishedSongs() {
+        val calls = CopyOnWriteArrayList<String>()
+        exercise({ chain ->
+            val name = chain.request().url.pathSegments.last()
+            calls.add(name)
+            if (name == "b.wav" && calls.count { it == name } == 1) 404 else 200
+        }) { q, snapshot ->
+            main { q.changeConcurrency(1) }
+            fun batch(name: String, vararg tracks: String) = BatchSources.tasks(BatchKind.ALBUM, name,
+                BatchSources.parse(tracks.joinToString("\n") { "https://example.org/$it.wav" }).tracks, true)
+            fun submit(items: List<DirectTask>, skip: Boolean = true) = runBlocking(Dispatchers.Main) {
+                q.enqueueBatch(items, skip)
+            }
+            val later = batch("Later", "c")
+            val first = batch("Private album", "a", "b", "a")
+            val ids = first.map { it.id }.toSet()
+            assertTrue(submit(later))
+            assertTrue(submit(first))
+            assertFalse(submit(batch("Duplicate", "a")))
+            main { q.manage(ids, QueueAction.FIRST) }
+            await { q.tasks.first().id == first.first().id }
+            val restored = QueueStore(snapshot).read()
+            assertEquals(listOf("a", "b", "c"), restored.map { it.title })
+            assertTrue(restored.all { it.paused })
+            assertEquals(first.first().batch, restored.first().batch)
+            assertFalse(snapshot.readText(Charsets.ISO_8859_1).contains("Private album"))
+            main { q.manage(ids, QueueAction.RESUME) }
+            await { q.runningCount == 0 && q.files.completed.size == 1 && q.tasks.any { it.failure != null } }
+            assertEquals(listOf("a.wav", "b.wav"), calls)
+            assertEquals("Private album", q.files.prefs.getString(first.first().id + ":collection", null))
+            main { q.manage(q.tasks.map { it.id }.toSet(), QueueAction.RETRY) }
+            await { q.runningCount == 0 && q.files.completed.size == 2 && q.tasks.size == 1 }
+            assertEquals(listOf("a.wav", "b.wav", "b.wav"), calls)
+            assertEquals(2, q.files.prefs.getInt(first[1].id + ":number", 0))
+            assertFalse(submit(batch("Repeat", "a", "b")))
+            assertTrue(submit(batch("Repeat", "a", "b"), skip = false))
+            main { q.manage(q.tasks.map { it.id }.toSet(), QueueAction.REMOVE) }
+            await { q.tasks.isEmpty() }
+            assertFalse(snapshot.exists())
+            assertEquals(2, q.files.root.listFiles()!!.size)
+        }
+    }
+
     @Test fun automaticRetryFailureIsolationAndManualRetry() {
         val calls = CopyOnWriteArrayList<String>()
         exercise({ chain ->

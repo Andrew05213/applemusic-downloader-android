@@ -1,4 +1,4 @@
-"""M8 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""M9 offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -122,7 +122,7 @@ def check_downloads():
                    "-e", "m6Seed", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=140)
     (OUT / "downloads.txt").write_text(result)
     print(result)
-    if not re.search(r"^OK \(5 tests\)$", result, re.MULTILINE):
+    if not re.search(r"^OK \(6 tests\)$", result, re.MULTILINE):
         raise RuntimeError("Download queue instrumentation failed; see downloads.txt")
     passed("Batch, parallel limit, pause/resume, deduplication, automatic and manual retry, cancellation, encrypted restore and storage")
     shell("am", "force-stop", APP)
@@ -416,6 +416,33 @@ def check_motion():
     passed("MP4 import, reject invalid replacement, decode first frame, pause/resume and restore poster while audio continues")
 
 
+def check_batches():
+    shell("am", "force-stop", APP)
+    sample = OUT / "AMDL.m3u"
+    sample.write_text("#EXTM3U\n#PLAYLIST:Morning\n" + "".join(
+        f"#EXTINF:60,Studio - {song}\nhttps://example.org/{song}.wav\n"
+        for song in ("Dawn", "Waves", "Forest")))
+    adb("push", str(sample), "/sdcard/Download/AMDL.m3u")
+    launch(cold=True)
+    tap(screen("batch-home", "下载"), "下载")
+    tap(screen("batch-entry", "批量下载"), "批量下载")
+    tap(screen("batch-sources", "专辑", "歌单", "导入 M3U 清单"), "专辑")
+    tap(screen("batch-album", "专辑名称"), "导入 M3U 清单")
+    tap_picker("amdl.m3u", "amdl")
+    tap(screen("batch-preview", "Dawn", "Waves", "Forest", "加入队列 · 3 首"), "Waves")
+    tap(screen("batch-selection", "加入队列 · 2 首", "加入后暂停"), "加入后暂停")
+    tap(screen("batch-paused", "加入队列 · 2 首"), "加入队列 · 2 首")
+    screen("batch-queue", "管理队列", "管理批次", "已暂停", "Dawn", absent=("Waves",))
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("batch-reopen", "下载"), "下载")
+    tap(screen("batch-restored", "管理批次", "已暂停", "专辑 · Morning · 2"), "管理批次")
+    tap(screen("batch-menu", "继续暂停项", "重试失败项", "移除任务"), "移除任务")
+    tap(screen("batch-remove", "确认移除"), "确认移除")
+    screen("batch-empty", "批量下载", absent=("管理批次", "管理队列", "Dawn"))
+    passed("M3U picker, original order, selective enqueue, paused group after cold restart and group removal")
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or shell("getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Requires a disposable GitHub-hosted emulator")
@@ -424,7 +451,7 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M8 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## M9 offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
         check_downloads()
@@ -436,6 +463,7 @@ def main():
         check_playback()
         check_settings()
         check_motion()
+        check_batches()
         events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
         if APP in events:
             raise RuntimeError("App crash or ANR in Android event log")

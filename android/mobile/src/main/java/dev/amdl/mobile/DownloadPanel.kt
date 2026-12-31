@@ -60,18 +60,36 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.62f))
                 Button({
                     focus.clearFocus()
-                    if (share) catalog(input) else model.start()
+                    when {
+                        share -> catalog(input)
+                        '\n' in input -> model.batch = BatchDraft(initial = input)
+                        else -> model.start()
+                    }
                 }, enabled = share || (model.ready && !model.wrapperBusy && input.isNotEmpty()),
                     colors = ButtonDefaults.buttonColors(contentColor = Color.White)) {
                     Text(if (share) "查看曲目" else "加入队列")
                 }
             }
+            TextButton({
+                focus.clearFocus()
+                model.batch = BatchDraft(initial = if (share) "" else input)
+            }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.LibraryMusic, null, Modifier.size(19.dp))
+                Text("批量下载", Modifier.padding(horizontal = 8.dp))
+                Text("专辑 / 歌单", color = LocalContentColor.current.copy(.65f))
+            }
             if (queue.message.isNotBlank()) Text(queue.message, style = MaterialTheme.typography.bodySmall)
             if (model.message.isNotBlank()) Text(model.message, Modifier.padding(top = 8.dp))
         }
-        if (queue.tasks.isNotEmpty()) DownloadHeading("下载队列 · ${queue.tasks.size}")
     }
-    items(queue.tasks, key = { it.id }) { task ->
+    val pending = queue.tasks
+    if (pending.isNotEmpty()) item("queue") { QueueControls(model, pending) }
+    val groups = pending.filter { it.batch != null }.groupBy { it.batch!!.id }
+    items(pending, key = { it.id }) { task ->
+        task.batch?.let { group ->
+            val members = groups.getValue(group.id)
+            if (members.first() === task) QueueControls(model, members, group)
+        }
         val state = queue.progress(task.id)
         DownloadGroup {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -84,6 +102,10 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                 }, null, tint = if (error) MaterialTheme.colorScheme.error else rose,
                     modifier = Modifier.size(36.dp).background(rose.copy(.09f), CircleShape).padding(7.dp))
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    task.batch?.let {
+                        Text("${it.name} · #${it.number}", color = rose, style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Text(task.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                     val status = when {
                         task.failure != null -> task.failure
@@ -183,6 +205,59 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                 }) { Text("删除") } }, dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
         }
     }
+}
+
+@Composable
+private fun QueueControls(model: Downloads, tasks: List<DirectTask>, batch: BatchTrack? = null) {
+    val queue = model.direct
+    var open by remember(batch?.id) { mutableStateOf(false) }
+    var removing by remember(batch?.id) { mutableStateOf(emptySet<String>()) }
+    val active = tasks.mapNotNull { queue.progress(it.id) }
+    val failed = tasks.count { it.failure != null }
+    val paused = tasks.count { it.paused }
+    val speed = active.sumOf { if (it.retryIn == 0) it.speed else 0L }
+    val title = batch?.let { "${it.kind.label} · ${it.name}" } ?: "下载队列"
+    Row(Modifier.fillMaxWidth().padding(horizontal = Grid.current.margin, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("$title · ${tasks.size}", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Bold, fontSize = if (batch == null) Grid.current.sectionSize else 16.sp)
+            Text(buildList {
+                add("下载中 ${active.size}")
+                if (paused > 0) add("暂停 $paused")
+                if (failed > 0) add("失败 $failed")
+                if (speed > 0) add("${bytesLabel(speed)}/s")
+            }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.65f))
+        }
+        Box {
+            TextButton({ open = true }) { Text(if (batch == null) "管理队列" else "管理批次") }
+            DropdownMenu(open, { open = false }) {
+                for (action in QueueAction.values()) {
+                    if (action == QueueAction.FIRST && batch == null) continue
+                    val enabled = when (action) {
+                        QueueAction.PAUSE -> tasks.size > paused + failed
+                        QueueAction.RESUME -> paused > 0 && !model.wrapperBusy
+                        QueueAction.RETRY -> failed > 0 && !model.wrapperBusy
+                        QueueAction.FIRST -> tasks.any { !it.paused && it.failure == null }
+                        QueueAction.REMOVE -> true
+                    }
+                    DropdownMenuItem(text = { Text(action.label) }, enabled = enabled, onClick = {
+                        open = false
+                        val ids = tasks.mapTo(mutableSetOf()) { it.id }
+                        if (action == QueueAction.REMOVE) removing = ids else queue.manage(ids, action)
+                    })
+                }
+            }
+        }
+    }
+    if (removing.isNotEmpty()) AlertDialog(onDismissRequest = { removing = emptySet() },
+        title = { Text("移除 ${removing.size} 个任务？") },
+        text = { Text("仅移除「$title」中未完成的任务，已下载文件不受影响。") },
+        confirmButton = { TextButton({
+            queue.manage(removing, QueueAction.REMOVE)
+            removing = emptySet()
+        }) { Text("确认移除") } },
+        dismissButton = { TextButton({ removing = emptySet() }) { Text("取消") } })
 }
 
 @Composable

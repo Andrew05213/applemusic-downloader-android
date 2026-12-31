@@ -135,8 +135,20 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
         if (target == page) scope.launch { lists[target].animateScrollToItem(0) }
         page = target
     }
+    downloads.batch?.let { draft ->
+        BatchDialog(downloads, draft) { accepted ->
+            downloads.batch = null
+            if (accepted) {
+                if (accountOpen) account.leave()
+                accountOpen = false
+                settingsOpen = false
+                page = 3
+                scope.launch { lists[3].scrollToItem(0) }
+            }
+        }
+    }
     if (accountOpen) {
-        AccountPage(account) { accountOpen = false }
+        AccountPage(account, downloads) { accountOpen = false }
         return
     }
     if (settingsOpen) {

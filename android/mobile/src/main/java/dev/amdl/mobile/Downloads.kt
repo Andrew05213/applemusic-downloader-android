@@ -85,6 +85,61 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf("")
         private set
     var address by mutableStateOf("")
+    internal var batch by mutableStateOf<BatchDraft?>(null)
+
+    internal fun readBatch(draft: BatchDraft, uri: Uri? = null) = with(draft) {
+        if (busy || batch !== draft) return@with
+        busy = true
+        error = ""
+        val indices = chosen.sorted()
+        val text = input
+        viewModelScope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    val source = if (uri == null) text else requireNotNull(app.contentResolver.openInputStream(uri))
+                        .use(BatchSources::read)
+                    BatchSources.parse(source, indices.map { catalog[it] })
+                }
+                if (name.isBlank()) name = list.name
+                preview = if (indices.isEmpty()) list.tracks else list.tracks.mapIndexed { index, track ->
+                    track.copy(number = indices[index] + 1)
+                }
+                included = preview.indices.toSet()
+                step = BatchStep.PREVIEW
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BatchError) {
+                error = e.message.orEmpty()
+            } catch (_: Exception) {
+                error = "无法读取清单，请检查文件权限和 UTF-8 编码"
+            } finally {
+                busy = false
+            }
+        }
+        Unit
+    }
+
+    internal fun submitBatch(draft: BatchDraft) = with(draft) {
+        if (busy || batch !== draft || !ready || wrapperBusy || included.isEmpty()) return@with
+        busy = true
+        val selected = preview.filterIndexed { index, _ -> index in included }
+        viewModelScope.launch {
+            try {
+                val items = withContext(Dispatchers.Default) { BatchSources.tasks(kind, name, selected, paused) }
+                if (direct.enqueueBatch(items, skipCompleted)) {
+                    if (address.trim() == initial) address = ""
+                    done = true
+                } else error = direct.message
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "无法加入队列，请检查选曲数量和音源"
+            } finally {
+                busy = false
+            }
+        }
+        Unit
+    }
     var wrapperId by mutableStateOf("")
     private var exportFile: ExportFile? = null
     private var exportSong by mutableStateOf<String?>(null)
@@ -227,7 +282,8 @@ class Downloads(private val app: Application) : AndroidViewModel(app) {
                 (!file.exists() || file.delete()).also {
                     if (it) MotionArtwork.file(app, song.id).delete()
                     if (it) prefs.edit().remove(id).remove(id + ":artist").remove(id + ":artwork")
-                        .remove(id + ":link").apply()
+                        .remove(id + ":link").remove(id + ":collection").remove(id + ":number")
+                        .remove(id + ":sourceHash").apply()
                 }
             }
             if (removed) {

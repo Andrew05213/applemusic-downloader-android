@@ -14,6 +14,11 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
+internal enum class QueueAction(val label: String) {
+    PAUSE("全部暂停"), RESUME("继续暂停项"), RETRY("重试失败项"),
+    FIRST("优先下载"), REMOVE("移除任务")
+}
+
 internal class TransferProgress {
     var received by mutableLongStateOf(0L)
     var total by mutableLongStateOf(-1L)
@@ -142,37 +147,60 @@ internal class DownloadQueue(
         }
     }
 
-    fun pause(id: String) {
-        scope.launch {
-            serial.withLock {
-                val task = tasks.find { it.id == id && !it.paused && it.failure == null } ?: return@withLock
-                if (save(tasks.map { if (it === task) DirectTask(id, task.url, paused = true) else it })) {
-                    running[id]?.stop()
-                    message = ""
+    // Make the entire selection durable before any worker sees it.
+    suspend fun enqueueBatch(items: List<DirectTask>, skipCompleted: Boolean): Boolean {
+        if (!ready || items.isEmpty()) return false
+        return serial.withLock {
+            val completed = if (skipCompleted) files.completed.map { it.id.removePrefix("download:") } else emptyList()
+            val candidates = withContext(Dispatchers.IO) {
+                val saved = completed.mapNotNullTo(hashSetOf()) { files.prefs.getString("$it:sourceHash", null) }
+                items.distinctBy { it.url }.filterNot { saved.isNotEmpty() && BatchSources.fingerprint(it.url) in saved }
+            }
+            val pending = tasks.mapTo(hashSetOf()) { it.url }
+            val fresh = candidates.filterNot { it.url in pending }
+            when {
+                fresh.isEmpty() -> message = "所选曲目均已下载或已在队列中"
+                tasks.size + fresh.size > QUEUE_LIMIT -> message = "队列还可添加 ${QUEUE_LIMIT - tasks.size} 首，请减少选择"
+                save(tasks + fresh) -> {
+                    val skipped = items.size - fresh.size
+                    message = "已加入 ${fresh.size} 首" + if (skipped > 0) " · 跳过 $skipped 首重复曲目" else ""
                     pump()
+                    return@withLock true
                 }
             }
+            false
         }
     }
 
-    fun retry(id: String) {
-        scope.launch {
-            serial.withLock {
-                val task = tasks.find { it.id == id && (it.failure != null || it.paused) } ?: return@withLock
-                if (save(tasks - task + DirectTask(id, task.url))) {
-                    message = ""
-                    pump()
-                }
-            }
-        }
-    }
+    fun pause(id: String) = manage(setOf(id), QueueAction.PAUSE)
+    fun retry(id: String) = manage(setOf(id),
+        if (tasks.any { it.id == id && it.paused }) QueueAction.RESUME else QueueAction.RETRY)
+    fun remove(id: String) = manage(setOf(id), QueueAction.REMOVE)
 
-    fun remove(id: String) {
+    fun manage(ids: Set<String>, action: QueueAction) {
         scope.launch {
             serial.withLock {
-                if (tasks.none { it.id == id } || !save(tasks.filterNot { it.id == id })) return@withLock
-                running[id]?.stop()
+                val selected = tasks.filter { task ->
+                    task.id in ids && when (action) {
+                        QueueAction.PAUSE -> !task.paused && task.failure == null
+                        QueueAction.RESUME -> task.paused
+                        QueueAction.RETRY -> task.failure != null
+                        QueueAction.FIRST, QueueAction.REMOVE -> true
+                    }
+                }
+                if (selected.isEmpty()) return@withLock
+                val targets = selected.toHashSet()
+                val next = when (action) {
+                    QueueAction.PAUSE -> tasks.map { if (it in targets) it.withStatus(paused = true) else it }
+                    QueueAction.RETRY, QueueAction.RESUME -> tasks.filterNot { it in targets } + selected.map { it.withStatus() }
+                    QueueAction.FIRST -> selected + tasks.filterNot { it in targets }
+                    QueueAction.REMOVE -> tasks.filterNot { it in targets }
+                }
+                if (!save(next)) return@withLock
+                if (action == QueueAction.PAUSE || action == QueueAction.REMOVE)
+                    selected.forEach { running[it.id]?.stop() }
                 message = ""
+                pump()
             }
         }
     }
@@ -197,8 +225,14 @@ internal class DownloadQueue(
                     if (task !in tasks) return@withLock
                     withContext(Dispatchers.IO) {
                         if (target.exists() || !part.renameTo(target)) throw TransferError("文件保存失败，请检查存储空间")
-                        files.prefs.edit().putString(task.id, song.title)
-                            .putString(task.id + ":artist", song.artist).apply()
+                        val editor = files.prefs.edit().putString(task.id, song.title)
+                            .putString(task.id + ":artist", song.artist)
+                            .putString(task.id + ":sourceHash", BatchSources.fingerprint(task.url))
+                        task.batch?.let { group ->
+                            editor.putString(task.id + ":collection", group.name)
+                                .putInt(task.id + ":number", group.number)
+                        }
+                        editor.apply()
                     }
                     files.added(song)
                     val remaining = tasks - task
@@ -214,7 +248,7 @@ internal class DownloadQueue(
                 serial.withLock {
                     if (task !in tasks) return@withLock
                     val error = (e as? TransferError)?.message ?: "下载中断，请检查网络或可用空间"
-                    val failed = tasks.map { if (it == task) DirectTask(task.id, task.url, error) else it }
+                    val failed = tasks.map { if (it == task) task.withStatus(failure = error) else it }
                     if (!save(failed)) tasks = failed
                 }
             } finally {
@@ -261,7 +295,7 @@ internal class DownloadQueue(
                             }
                         }
                     }
-                    files.inspect(part, target, task.title)
+                    files.inspect(part, target, task.title, task.batch?.label?.artist?.ifBlank { null })
                 }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
