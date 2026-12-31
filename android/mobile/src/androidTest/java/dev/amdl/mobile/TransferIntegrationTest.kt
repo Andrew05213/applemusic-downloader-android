@@ -21,9 +21,13 @@ class TransferIntegrationTest : OfflineQueueFixture() {
         ActivityScenario.launch(MusicActivity::class.java).use {
             val queue = main { DownloadQueue.get(app.applicationContext as Application) }
             await { queue.ready }
+            val cm = requireNotNull(app.getSystemService(android.net.ConnectivityManager::class.java))
+            val deadline = SystemClock.elapsedRealtime() + 15000
+            while (cm.activeNetwork != null && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(200)
+            assertNull("Fixture needs an offline default network before enqueue", cm.activeNetwork)
             main {
                 if (!queue.wifiOnly) queue.toggleWifi()
-                queue.enqueue("https://example.org/offline-test.wav")
+                queue.enqueue("https://offline.invalid/offline-test.wav")
             }
             val manager = app.getSystemService(NotificationManager::class.java)
             fun action(label: String) {

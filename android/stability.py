@@ -119,6 +119,10 @@ def install_and_test_audio():
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
     shell("cmd", "package", "compile", "-m", "speed", "-f", APP, timeout=120)
     check_output()
+    # First-boot provisioning on API 35 can restore Wi-Fi and the keyguard
+    # preference after sys.boot_completed. Reapply both after the picker flow.
+    shell("svc", "wifi", "disable")
+    shell("svc", "data", "disable")
     shell("pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     transfers = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.TransferIntegrationTest",
                       APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=120)
@@ -128,6 +132,9 @@ def install_and_test_audio():
         raise RuntimeError("Transfer integration failed; see transfers.txt")
     passed("Offline foreground actions, Android TTML parser and Media3 cache hit/eviction")
     shell("am", "force-stop", APP)
+    shell("locksettings", "set-disabled", "false")
+    shell("settings", "put", "secure", "lock_screen_lock_after_timeout", "0")
+    shell("settings", "put", "global", "stay_on_while_plugged_in", "0")
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.PlaybackTest",
                    "-e", "m5SystemUi", "true",
                    APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=240)
@@ -221,7 +228,10 @@ def check_output():
     shell("am", "force-stop", APP)
     launch(cold=True)
     tap(screen("output-home", "下载"), "下载")
-    tap(screen("output-entry", "下载偏好"), "下载偏好")
+    screen("output-entry", "下载偏好")
+    # Let the navigation transition settle before reading the tap bounds.
+    time.sleep(0.5)
+    tap(screen("output-ready", "下载偏好", "并行 3"), "下载偏好")
     tap(screen("preferences", "默认音质", "选择文件夹", "保存设置"), "默认音质")
     tap(screen("quality", "ALAC 无损", "FLAC 无损", "MP3 · 320 kbps", "AAC-LC · 256 kbps"), "FLAC 无损")
     tap(screen("flac", "FLAC 无损", "选择文件夹"), "选择文件夹")
