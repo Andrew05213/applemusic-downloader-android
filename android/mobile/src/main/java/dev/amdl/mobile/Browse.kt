@@ -66,7 +66,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
         item {
             Row(Modifier.fillMaxWidth().padding(grid.margin, 10.dp, grid.margin - 10.dp, 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(if (page == 3) "下载任务" else pages[page], Modifier.weight(1f), fontWeight = FontWeight.ExtraBold, fontSize = grid.titleSize)
+                Text(if (page == 3) "下载任务" else pages[page], Modifier.weight(1f), fontWeight = FontWeight.ExtraBold,
+                    fontSize = grid.titleSize, lineHeight = grid.titleSize * 1.2f)
                 if (page < 2 || page == 4) Box {
                     var show by remember { mutableStateOf(false) }
                     TextButton(onClick = { show = true }) {

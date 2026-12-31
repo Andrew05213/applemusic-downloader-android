@@ -60,15 +60,17 @@ def wait_for_launcher(tree):
     return False
 
 
-def screen(name, *required, absent=()):
+def screen(name, *required, absent=(), interrupted_menu=None):
     labels = {}
+    interrupted = False
     deadline = time.monotonic() + 40
     while time.monotonic() < deadline:
         try:
-            dump = shell("uiautomator", "dump", "/sdcard/stability.xml", timeout=15)
+            dump = shell("uiautomator", "dump", "/sdcard/stability.xml", timeout=15, check=False)
             if "dumped to" in dump:
                 tree = ElementTree.fromstring(adb("exec-out", "cat", "/sdcard/stability.xml").stdout)
                 if wait_for_launcher(tree):
+                    interrupted = True
                     continue
                 labels = {}
                 for node in tree.iter("node"):
@@ -82,6 +84,11 @@ def screen(name, *required, absent=()):
                 if all(label in labels for label in required) and not any(label in labels for label in absent):
                     capture(name)
                     return labels
+                # A launcher dialog can appear between the previous dump and tap.
+                # Reopen only the named menu if it is still closed after dismissing it.
+                if interrupted and interrupted_menu in labels and not any(label in labels for label in required):
+                    tap(labels, interrupted_menu)
+                    interrupted = False
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ElementTree.ParseError):
             pass
         time.sleep(1)
@@ -124,19 +131,30 @@ def compatibility_smoke():
     shell("wm", "density", "340")
     shell("input", "keyevent", "82")
     shell("wm", "dismiss-keyguard", check=False)
-    shell("svc", "wifi", "disable")
-    shell("svc", "data", "disable")
+    if os.environ["API"] == "26":
+        # Oreo's svc shell process can exit with 137. Verify offline state independently.
+        shell("settings", "put", "global", "airplane_mode_on", "1")
+        shell("am", "broadcast", "-a", "android.intent.action.AIRPLANE_MODE", "--ez", "state", "true", check=False)
+    else:
+        shell("cmd", "connectivity", "airplane-mode", "enable")
+    shell("svc", "wifi", "disable", check=False)
+    shell("svc", "data", "disable", check=False)
+    if shell("settings", "get", "global", "airplane_mode_on") != "1":
+        raise RuntimeError("Offline mode required")
     for apk in ("app", "tests"):
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
     check_compatibility()
     shell("am", "force-stop", APP)
     launch()
     tap(screen("compact-home", "打开设置"), "打开设置")
-    screen("compact-settings", "设备自检")
+    labels = screen("compact-settings", "设置与状态", "设备自检")
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", labels["设置与状态"]))
+    if y2 - y1 > 110 or x2 - x1 < 255:
+        raise RuntimeError(f"Unexpected compact heading bounds: {labels['设置与状态']}")
     shell("settings", "put", "system", "accelerometer_rotation", "0")
     shell("settings", "put", "system", "user_rotation", "1")
     time.sleep(2)
-    screen("compact-landscape", "设备自检")
+    screen("compact-landscape", "设备自检", "设置与状态")
     png = (OUT / "compact-landscape.png").read_bytes()
     if int.from_bytes(png[16:20], "big") <= int.from_bytes(png[20:24], "big"):
         raise RuntimeError("Expected landscape after rotation")
@@ -276,7 +294,8 @@ def check_output():
     time.sleep(0.5)
     tap(screen("output-ready", "下载偏好", "并行 3"), "下载偏好")
     tap(screen("preferences", "默认音质", "选择文件夹", "保存设置"), "默认音质")
-    tap(screen("quality", "ALAC 无损", "FLAC 无损", "MP3 · 320 kbps", "AAC-LC · 256 kbps"), "FLAC 无损")
+    tap(screen("quality", "ALAC 无损", "FLAC 无损", "MP3 · 320 kbps", "AAC-LC · 256 kbps",
+               interrupted_menu="默认音质"), "FLAC 无损")
     tap(screen("flac", "FLAC 无损", "选择文件夹"), "选择文件夹")
     tap_picker("amdl-exports")
     tap_picker("use this folder")

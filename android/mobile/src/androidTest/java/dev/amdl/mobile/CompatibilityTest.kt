@@ -54,7 +54,10 @@ class CompatibilityTest : OfflineQueueFixture() {
         try {
             val device = runBlocking { DeviceChecks.scan(app, folder, null, null) }
             val expected = InstrumentationRegistry.getArguments().getString("expectedPageBytes")
-            if (expected != null) assertEquals(expected.toLong(), device.pageBytes)
+            if (expected != null) {
+                assertEquals(expected.toLong(), device.pageBytes)
+                assertEquals(NetworkState.OFFLINE, device.network)
+            }
             assertTrue(device.memoryClass > 0)
             android.util.Log.i("AMDLPerf", "pageBytes=${device.pageBytes} heapMiB=${device.memoryClass}")
             val source = File(folder, "audio.wav").apply { writeBytes(wav) }

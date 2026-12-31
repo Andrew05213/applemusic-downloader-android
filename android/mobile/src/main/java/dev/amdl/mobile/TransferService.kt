@@ -10,13 +10,13 @@ import kotlinx.coroutines.flow.collectLatest
 internal const val TRANSFER_CHANNEL = "transfers"
 
 internal class NetworkGate(private val app: Application, private val queue: DownloadQueue) {
-    private val cm = runCatching { app.getSystemService(ConnectivityManager::class.java) }.getOrNull()
+    private fun connectivity() = app.getSystemService(ConnectivityManager::class.java)
     private val main = android.os.Handler(app.mainLooper)
     private val retry = Runnable { queue.recheck() }
     private var starting = false
 
     private val observing = try {
-        requireNotNull(cm).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        requireNotNull(connectivity()).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = update()
             override fun onLost(network: Network) = update()
             private fun update() { main.post { queue.recheck() } }
@@ -28,8 +28,8 @@ internal class NetworkGate(private val app: Application, private val queue: Down
     }
 
     fun allowed(wifi: Boolean): Boolean {
-        val manager = cm ?: return !wifi
         val caps = try {
+            val manager = checkNotNull(connectivity())
             manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
         } catch (_: RuntimeException) {
             if (wifi) scheduleRetry()
@@ -88,8 +88,11 @@ class TransferService : Service() {
         }
         queue.serviceWarning = ""
         scope.launch {
+            val pendingTasks = androidx.compose.runtime.derivedStateOf {
+                queue.tasks.filter { !it.paused && it.failure == null }
+            }
             snapshotFlow {
-                val pending = queue.tasks.filter { !it.paused && it.failure == null }
+                val pending = pendingTasks.value
                 val first = pending.firstNotNullOfOrNull { queue.progress(it.id) }
                 val percent = if (first != null && first.total > 0)
                     (first.received * 100 / first.total).toInt() else -1

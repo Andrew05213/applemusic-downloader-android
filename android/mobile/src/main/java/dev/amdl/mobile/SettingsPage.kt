@@ -65,9 +65,18 @@ internal fun SettingsPage(model: AppSettings, directory: Directory, downloads: D
                         CloseSettings(card, close)
                         Spacer(Modifier.width(14.dp))
                     }
-                    Text(if (about) "关于" else "设置与状态", Modifier.weight(1f), fontWeight = FontWeight.Bold,
-                        fontSize = Grid.current.titleSize)
-                    TextButton({ checks = true }) {
+                    val grid = Grid.current
+                    val compact = grid.width < 390.dp || grid.font > 1.15f && grid.width < 520.dp
+                    val heading = when {
+                        about -> "关于"
+                        compact && grid.font > 1.5f -> "设置"
+                        else -> "设置与状态"
+                    }
+                    Text(heading, Modifier.weight(1f), fontWeight = FontWeight.Bold,
+                        fontSize = if (compact) 24.sp else grid.titleSize, maxLines = 1)
+                    if (compact) {
+                        Action(Icons.AutoMirrored.Rounded.FactCheck, "设备自检", 26, rose) { checks = true }
+                    } else TextButton({ checks = true }) {
                         Icon(Icons.AutoMirrored.Rounded.FactCheck, null, Modifier.size(20.dp))
                         Text("设备自检", Modifier.padding(start = 6.dp))
                     }
