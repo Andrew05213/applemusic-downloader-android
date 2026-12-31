@@ -8,6 +8,25 @@ import org.junit.Test
 import java.io.File
 
 class DownloadTest {
+    @Test fun joinOnlyVerifiedByteRanges() {
+        val part = File.createTempFile("range", ".part")
+        try {
+            part.writeText("abc")
+            fun resume(tag: String, range: String) {
+                val request = Request.Builder().url("https://example.org").header("If-Range", "v1").build()
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(206).message("partial")
+                    .header("ETag", tag).header("Content-Range", range)
+                    .body("def".toResponseBody("audio/mpeg".toMediaType())).build().use {
+                        saveAudio(it, part, 3) { _, _ -> }
+                    }
+            }
+            assertThrows(TransferError::class.java) { resume("v2", "bytes 3-5/6") }
+            assertThrows(TransferError::class.java) { resume("v1", "bytes 2-4/6") }
+            resume("v1", "bytes 3-5/6")
+            assertEquals("abcdef", part.readText())
+        } finally { part.delete() }
+    }
+
     @Test fun restrictSource() {
         assertNotNull(audioLink("https://example.org/audio.mp3"))
         for (s in listOf("file:///sdcard/private","http://example.org", "https://name:pass@example.com",

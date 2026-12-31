@@ -30,21 +30,28 @@ internal fun Song.appleTrackId(): String? {
     return value.takeIf { it.length in 1..20 && it[0] in '1'..'9' && it.all { c -> c in '0'..'9' } }
 }
 
-internal fun saveAudio(response: Response, temp: File, progress: (Long, Long) -> Unit) {
-    if (response.code != 200) throw TransferError(if (response.isRedirect)
+internal fun saveAudio(response: Response, temp: File, offset: Long = 0, progress: (Long, Long) -> Unit) {
+    val append = response.code == 206 && offset > 0
+    if (!append && response.code != 200) throw TransferError(if (response.isRedirect)
         "链接需要重定向，请提供最终的 HTTPS 音频地址" else "服务器返回 HTTP ${response.code}", response.code in setOf(408, 500, 502, 503, 504))
     val body = response.body ?: throw TransferError("返回内容为空")
     val type = body.contentType()
     if (type?.type != "audio" && type?.toString()?.substringBefore(';') != "application/octet-stream")
         throw TransferError("此链接未返回音频文件")
-    val length = body.contentLength()
+    val start = if (append) offset else 0L
+    val remaining = body.contentLength()
+    val length = start + remaining
+    if (append && (remaining <= 0 || start != temp.length() ||
+            response.header("Content-Range") != "bytes $start-${length - 1}/$length" ||
+            response.header("ETag") != response.request.header("If-Range") || response.header("ETag") == null))
+        throw TransferError("文件版本已变更，重新下载", true)
     if (length > AUDIO_LIMIT) throw TransferError("音频超过 512 MiB")
     val directory = requireNotNull(temp.absoluteFile.parentFile)
-    checkSpace(directory.usableSpace, length)
-    var count = 0L
+    checkSpace(directory.usableSpace, remaining)
+    var count = start
     var lastUpdate = 0L
     body.byteStream().use { input ->
-        temp.outputStream().buffered().use { output ->
+        java.io.FileOutputStream(temp, append).buffered().use { output ->
             val buffer = ByteArray(65536)
             while (true) {
                 val n = input.read(buffer)

@@ -38,7 +38,8 @@ internal class DownloadQueue(
     val files: DownloadFiles,
     private val store: QueueStore,
     private val client: OkHttpClient,
-    private val scope: CoroutineScope = MainScope()
+    private val scope: CoroutineScope = MainScope(),
+    app: Application? = null
 ) {
     companion object {
         private var instance: DownloadQueue? = null
@@ -47,7 +48,7 @@ internal class DownloadQueue(
             QueueStore(File(app.noBackupFilesDir, "direct-queue")),
             OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
                 .callTimeout(15, TimeUnit.MINUTES).connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS).build()
+                .readTimeout(30, TimeUnit.SECONDS).build(), app = app
         ).also { instance = it }
     }
 
@@ -64,6 +65,28 @@ internal class DownloadQueue(
     val hasPending get() = running.isNotEmpty() || tasks.any { it.failure == null && !it.paused }
     fun progress(id: String) = running[id]
     private val serial = Mutex()
+
+    var wifiOnly by mutableStateOf(files.prefs.getBoolean("wifi", false))
+        private set
+    var waiting by mutableStateOf("")
+        private set
+    var serviceWarning by mutableStateOf("")
+    private val gate = app?.let { NetworkGate(it, this) }
+
+    fun toggleWifi() {
+        wifiOnly = !wifiOnly
+        files.prefs.edit().putBoolean("wifi", wifiOnly).apply()
+        recheck()
+    }
+
+    fun recheck() {
+        scope.launch { serial.withLock { if (ready) pump() } }
+    }
+
+    private fun discard(id: String) {
+        File(files.root, "$id.part").delete()
+        File(files.root, "$id.part.etag").delete()
+    }
 
     fun changeConcurrency(value: Int) {
         require(value in 1..8)
@@ -92,6 +115,11 @@ internal class DownloadQueue(
                     val saved = store.read()
                     // A process can die after rename but before the final queue snapshot.
                     val pending = saved.filterNot { File(files.root, it.id).isFile }
+                    val live = pending.map { it.id }.toSet()
+                    files.root.listFiles()?.filter { it.name.endsWith(".part.etag") }?.forEach {
+                        val id = it.name.removeSuffix(".part.etag")
+                        if (uuid(id) && id !in live) discard(id)
+                    }
                     if (pending.size != saved.size) store.write(pending)
                     pending
                 }
@@ -201,6 +229,10 @@ internal class DownloadQueue(
                 if (!save(next)) return@withLock
                 if (action == QueueAction.PAUSE || action == QueueAction.REMOVE)
                     selected.forEach { running[it.id]?.stop() }
+                if (action == QueueAction.REMOVE) {
+                    val stopped = selected.filterNot { it.id in running }
+                    withContext(Dispatchers.IO) { stopped.forEach { discard(it.id) } }
+                }
                 message = ""
                 pump()
             }
@@ -208,6 +240,13 @@ internal class DownloadQueue(
     }
 
     private fun pump() {
+        gate?.keepAlive(hasPending)
+        waiting = if (!hasPending || gate?.allowed(wifiOnly) != false) ""
+            else if (wifiOnly) "等待 Wi-Fi 连接" else "等待网络恢复"
+        if (waiting.isNotEmpty()) {
+            running.values.forEach { it.stop() }
+            return
+        }
         for (task in tasks) {
             if (running.size >= concurrency) break
             if (task.paused || task.failure != null || task.id in running) continue
@@ -250,13 +289,19 @@ internal class DownloadQueue(
                 serial.withLock {
                     if (task !in tasks) return@withLock
                     val error = (e as? TransferError)?.message ?: "下载中断，请检查网络或可用空间"
-                    val failed = tasks.map { if (it == task) task.withStatus(failure = error) else it }
+                    val low = error.startsWith("存储空间不足")
+                    if (low) message = error
+                    val failed = tasks.map { if (it != task) it else if (low) task.withStatus(paused = true)
+                        else task.withStatus(failure = error) }
                     if (!save(failed)) tasks = failed
                 }
             } finally {
                 state.call = null
                 withContext(NonCancellable) {
-                    withContext(Dispatchers.IO) { part.delete() }
+                    val keep = tasks.any { it.id == task.id && it.failure == null }
+                    withContext(Dispatchers.IO) {
+                        if (!keep || !File(files.root, part.name + ".etag").exists()) discard(task.id)
+                    }
                     files.refreshSpace()
                 }
                 running.remove(task.id)
@@ -266,19 +311,34 @@ internal class DownloadQueue(
     }
 
     private suspend fun transfer(task: DirectTask, part: File, target: File, state: TransferProgress): Song {
-        val request = Request.Builder().url(task.url).build()
+        val tag = File(files.root, part.name + ".etag")
         for (attempt in 0..2) {
             state.received = 0
             state.total = -1
             state.speed = 0
-            val current = client.newCall(request)
+            val (offset, etag) = withContext(Dispatchers.IO) {
+                part.length() to tag.takeIf { it.isFile }?.readText()
+            }
+            val request = Request.Builder().url(task.url).header("Accept-Encoding", "identity")
+            if (offset > 0 && etag != null) request.header("Range", "bytes=$offset-").header("If-Range", etag)
+            val current = client.newCall(request.build())
             state.call = current
             try {
                 return withContext(Dispatchers.IO) {
                     var sampleTime = System.nanoTime()
-                    var sampleBytes = 0L
+                    var sampleBytes = offset
                     current.execute().use { response ->
-                        saveAudio(response, part) { n, length ->
+                        if (response.code == 416 && offset > 0) {
+                            discard(task.id)
+                            throw TransferError("重新开始下载", true)
+                        }
+                        if (response.code == 200) {
+                            discard(task.id)
+                            sampleBytes = 0
+                            response.header("ETag")?.takeIf { it.length in 2..512 &&
+                                it.startsWith('"') && it.endsWith('"') }?.let { tag.writeText(it) }
+                        }
+                        saveAudio(response, part, if (etag == null) 0 else offset) { n, length ->
                             if (current.isCanceled()) throw IOException()
                             val now = System.nanoTime()
                             val elapsed = now - sampleTime
@@ -303,7 +363,7 @@ internal class DownloadQueue(
                 currentCoroutineContext().ensureActive()
                 if (attempt == 2 || e is SSLException || (e is TransferError && !e.retryable)) throw e
                 state.call = null
-                withContext(Dispatchers.IO) { part.delete() }
+                if (e is TransferError) withContext(Dispatchers.IO) { discard(task.id) }
                 state.retryIn = if (attempt == 0) 2 else 5
                 while (state.retryIn > 0) {
                     delay(1000)

@@ -21,8 +21,8 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
         val tracks = withContext(Dispatchers.IO) {
             check(root.isDirectory || root.mkdirs())
             val files = checkNotNull(root.listFiles())
-            files.filter { it.name.endsWith(".part") && uuid(it.name.removeSuffix(".part")) }
-                .forEach { it.delete() }
+            files.filter { it.name.endsWith(".part") && uuid(it.name.removeSuffix(".part")) &&
+                !File(root, it.name + ".etag").exists() }.forEach { it.delete() }
             files.filter { it.isFile && uuid(it.name) }.sortedByDescending { it.lastModified() }
                 .mapNotNull { file -> runCatching { inspect(file, file) to file.length() }.getOrNull() }
         }

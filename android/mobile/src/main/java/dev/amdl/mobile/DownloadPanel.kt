@@ -87,6 +87,8 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                     Text(if (shares.linked) "已关联音源库" else "音源库", Modifier.padding(start = 6.dp))
                 }
             }
+            if (queue.waiting.isNotEmpty()) Text(queue.waiting, color = rose)
+            if (queue.serviceWarning.isNotEmpty()) Text(queue.serviceWarning)
             if (shares.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (shares.message.isNotBlank()) Text(shares.message, style = MaterialTheme.typography.bodySmall)
             else if (queue.message.isNotBlank()) Text(queue.message, style = MaterialTheme.typography.bodySmall)
@@ -287,6 +289,8 @@ private fun DownloadGroup(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun ParallelMenu(queue: DownloadQueue) {
+    val permission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton({ open = true }) {
@@ -294,6 +298,11 @@ internal fun ParallelMenu(queue: DownloadQueue) {
             Icon(Icons.Rounded.ExpandMore, "并行下载数", Modifier.size(18.dp))
         }
         DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Text(if (queue.wifiOnly) "仅 Wi-Fi  ✓" else "仅 Wi-Fi") },
+                onClick = { queue.toggleWifi(); open = false })
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                DropdownMenuItem(text = { Text("允许下载通知") },
+                    onClick = { open = false; permission.launch(android.Manifest.permission.POST_NOTIFICATIONS) })
             for (count in 1..8) DropdownMenuItem(
                 text = { Text(if (count == 3) "3 路（默认）" else "$count 路") },
                 trailingIcon = { if (queue.concurrency == count) Icon(Icons.Rounded.Check, null, tint = rose) },

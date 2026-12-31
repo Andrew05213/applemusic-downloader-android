@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <queries>
         <package android:name="com.apple.android.music" />
     </queries>
@@ -13,6 +15,7 @@
         <activity android:name="dev.amdl.wrapper.ActivityAuthorizer$ResultActivity" android:exported="false" />
         <service android:name="dev.amdl.wrapper.lite.WrapperLiteService"
             android:process=":engine" android:exported="false" />
+        <service android:name=".TransferService" android:foregroundServiceType="dataSync" android:exported="false" />
         <service android:name=".PlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
