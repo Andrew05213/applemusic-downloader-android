@@ -136,7 +136,7 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
         page = target
     }
     downloads.batch?.let { draft ->
-        BatchDialog(downloads, draft) { accepted ->
+        BatchPage(downloads, draft) { accepted ->
             downloads.batch = null
             if (accepted) {
                 if (accountOpen) account.leave()
@@ -146,6 +146,7 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
                 scope.launch { lists[3].scrollToItem(0) }
             }
         }
+        return
     }
     if (accountOpen) {
         AccountPage(account, downloads) { accountOpen = false }

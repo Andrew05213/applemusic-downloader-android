@@ -451,7 +451,13 @@ def check_batches():
     tap_picker("amdl.m3u", "amdl")
     tap(screen("batch-preview", "Dawn", "Waves", "Forest", "加入队列 · 3 首"), "Waves")
     tap(screen("batch-selection", "加入队列 · 2 首", "加入后暂停"), "加入后暂停")
-    tap(screen("batch-paused", "加入队列 · 2 首"), "加入队列 · 2 首")
+    action = "加入队列 · 2 首"
+    preview = screen("batch-paused", action)
+    # The test AVD uses 720x1560 at 280 dpi. Reserve at least 24 dp for gesture navigation.
+    bottom = int(re.findall(r"\d+", preview[action])[-1])
+    if bottom > 1560 - 42:
+        raise RuntimeError(f"Batch action overlaps navigation bar: {preview[action]}")
+    tap(preview, action)
     screen("batch-queue", "管理队列", "管理批次", "已暂停", "Dawn", absent=("Waves",))
     shell("am", "force-stop", APP)
     launch(cold=True)
