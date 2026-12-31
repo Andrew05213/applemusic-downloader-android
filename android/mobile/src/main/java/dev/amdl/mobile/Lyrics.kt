@@ -9,9 +9,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
@@ -113,22 +113,24 @@ internal object Lrc {
     }
 }
 
-private fun lyricFile(context: Context, id: String): AtomicFile {
+internal fun lyricFile(context: Context, id: String): AtomicFile {
     val key = MessageDigest.getInstance("SHA-256").digest(id.toByteArray())
         .joinToString("") { "%02x".format(it) }
     return AtomicFile(File(context.filesDir, "lyrics/$key.lrc"))
 }
 
-private suspend fun load(context: Context, id: String, uri: Uri?): List<Lyric> =
+private suspend fun load(context: Context, id: String, uri: Uri?, online: ByteArray? = null): List<Lyric> =
     withContext(Dispatchers.IO) {
         val file = lyricFile(context, id)
-        if (uri == null) {
+        if (uri == null && online == null) {
             if (!file.baseFile.exists()) return@withContext emptyList()
-            return@withContext Lrc.parse(file.openRead().use(Lrc::read))
+            return@withContext TimedText.parse(file.openRead().use(Lrc::read))
         }
-        require(uri.scheme == "content")
-        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use(Lrc::read)
-        val lines = Lrc.parse(bytes)
+        val bytes = online ?: run {
+            require(uri?.scheme == "content")
+            requireNotNull(context.contentResolver.openInputStream(requireNotNull(uri))).use(Lrc::read)
+        }
+        val lines = TimedText.parse(bytes)
         // Validate before replacing a working binding. No persistent access to the LRC needed.
         val output = file.startWrite()
         try {
@@ -155,15 +157,34 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
         var lines by remember { mutableStateOf(emptyList<Lyric>()) }
         var busy by remember { mutableStateOf(true) }
         var error by remember { mutableStateOf<String?>(null) }
-        suspend fun read(uri: Uri?) {
+        val prefs = remember { context.getSharedPreferences("lyric-timing", 0) }
+        val key = remember { lyricFile(context, song.id).baseFile.name }
+        var shift by remember { mutableIntStateOf(prefs.getInt(key, 0)) }
+        var options by remember { mutableStateOf(false) }
+        var link by remember { mutableStateOf("") }
+        var original by remember { mutableStateOf(false) }
+        val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null) scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val bytes = if (original) lyricFile(context, song.id).openRead().use(Lrc::read)
+                            else TimedText.lrc(lines, shift).toByteArray()
+                        requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                    }
+                    error = "歌词已导出"
+                } catch (_: Exception) { error = "歌词导出失败" }
+            }
+        }
+        suspend fun read(uri: Uri?, online: String? = null) {
             busy = true
             error = null
             try {
-                lines = load(context, song.id, uri)
+                val bytes = online?.let { withContext(Dispatchers.IO) { TimedText.fetch(it, song) } }
+                lines = load(context, song.id, uri, bytes)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "无法读取，请选带时间戳的 UTF-8 LRC（不超过 256 KiB、2,000 行）"
+                error = "无法读取，请检查链接或选择 UTF-8 LRC / TTML（不超过 256 KiB、2,000 行）"
             } finally {
                 busy = false
             }
@@ -175,13 +196,42 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
             if (lines.isNotEmpty()) Box(Modifier.weight(1f)) {
-                SyncedLyrics(lines, position, seek)
+                SyncedLyrics(lines, position + shift / 1000f) { seek((it - shift / 1000f).coerceAtLeast(0f)) }
             }
             error?.let { Text(it, color = Color.White.copy(.8f), fontSize = 13.sp) }
             if (busy) Text("正在读取歌词…", color = Color.White.copy(.7f))
-            else TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
-                Text(if (lines.isEmpty()) "选择 LRC 歌词" else "更换 LRC", color = Color.White.copy(.8f))
+            else Row {
+                TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
+                    Text(if (lines.isEmpty()) "选择 LRC 歌词" else "更换歌词", color = Color.White.copy(.8f))
+                }
+                TextButton({ options = true }) { Text("TTML · 在线与导出", color = Color.White) }
             }
+            if (options) AlertDialog(onDismissRequest = { options = false }, title = { Text("歌词设置") }, text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    TextButton({ options = false; picker.launch(arrayOf("*/*")) }) { Text("导入 TTML / LRC") }
+                    OutlinedTextField(link, { link = it.take(4096) }, label = { Text("授权的 HTTPS 歌词地址") })
+                    Text("链接直读歌词。以 / 结尾时，会向该服务发送歌名和艺人进行匹配。", style = MaterialTheme.typography.bodySmall)
+                    TextButton({
+                        val address = link.trim()
+                        link = ""
+                        options = false
+                        scope.launch { read(null, address) }
+                    }, enabled = link.isNotBlank()) { Text("获取并缓存") }
+                    if (lines.isNotEmpty()) {
+                        Text("歌词提前 $shift ms")
+                        Row {
+                            for (step in listOf(-100, 0, 100)) TextButton({
+                                shift = if (step == 0) 0 else (shift + step).coerceIn(-30000, 30000)
+                                prefs.edit().putInt(key, shift).apply()
+                            }) { Text(if (step == 0) "复位" else if (step > 0) "+100" else "-100") }
+                        }
+                        Row {
+                            TextButton({ options = false; original = false; save.launch("lyrics.lrc") }) { Text("导出 LRC") }
+                            TextButton({ options = false; original = true; save.launch("lyrics.txt") }) { Text("导出原文") }
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton({ options = false }) { Text("完成") } })
         }
     }
 }

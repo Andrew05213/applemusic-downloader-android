@@ -27,7 +27,10 @@ internal object TrackTags {
     }.toMap()
 
     fun saved(prefs: SharedPreferences, id: String) =
-        read(prefs.getString("$id:tags", null)?.let { JSONObject(it) })
+        prefs.getString("$id:tags", null)?.let {
+            val obj = JSONObject(it)
+            read(obj) + if (obj.has("lyrics")) mapOf("lyrics" to obj.getString("lyrics")) else emptyMap()
+        }.orEmpty()
 
     fun catalog(item: JSONObject, art: String?) = read(JSONObject()
         .put("album", item.optString("collectionName")).put("genre", item.optString("primaryGenreName"))
@@ -117,6 +120,21 @@ internal fun EditTags(files: DownloadFiles, song: Song) {
                     note = "请核对标签，保存后重新导出"
                 }) { Text("${item.title} · ${item.artist} · ${item.tags["album"].orEmpty()}") }
             }
+            TextButton({
+                busy = true
+                scope.launch {
+                    try {
+                        val text = withContext(Dispatchers.IO) {
+                            val bytes = lyricFile(context, song.id).openRead().use(Lrc::read)
+                            TimedText.parse(bytes).joinToString("\n") { it.text }.also { require(it.toByteArray().size <= 60000) }
+                        }
+                        fields = fields + ("lyrics" to text)
+                        note = "已添加歌词，保存后重新转换即可写入"
+                    } catch (_: Exception) { note = "请先在播放页绑定歌词，纯文本需小于 60 KB" }
+                    busy = false
+                }
+            }, enabled = !busy) { Text("附加已绑定歌词") }
+            if ("lyrics" in fields) TextButton({ fields = fields - "lyrics" }) { Text("移除附加歌词") }
             TrackTags.names.forEach { (key, title) ->
                 OutlinedTextField(fields[key].orEmpty(), { fields = fields + (key to it.take(256)) },
                     Modifier.fillMaxWidth(), label = { Text(title) }, singleLine = true)

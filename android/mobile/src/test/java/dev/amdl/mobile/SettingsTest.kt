@@ -7,6 +7,19 @@ import org.junit.Test
 import java.io.IOException
 
 class SettingsTest {
+    @org.junit.Test fun ttmlWordsTranslateAndExportAtTheAdjustedTime() {
+        val text = """<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.2"><span begin="1200ms">雨</span><span begin="1.6s">夜</span><span role="x-translation">Rain</span></p></div></body></tt>"""
+        val lines = TimedText.parse(text.toByteArray())
+        org.junit.Assert.assertEquals("雨夜\nRain", lines.single().text)
+        org.junit.Assert.assertEquals(1, lines.single().highlight(1300))
+        val again = Lrc.parse(TimedText.lrc(lines, 100).toByteArray()).single()
+        org.junit.Assert.assertEquals(1100, again.ms)
+        org.junit.Assert.assertEquals(1, again.highlight(1350))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            TimedText.parse("<!DOCTYPE tt><tt/>".toByteArray())
+        }
+    }
+
     @Test fun migrateExplicitThemesAndFollowSystemOnFreshInstall() {
         assertEquals(ThemeMode.DARK, ThemeMode.load(null, true))
         assertEquals(ThemeMode.LIGHT, ThemeMode.load(null, false))
