@@ -1,9 +1,9 @@
 <h1 align="center">Apple Music Downloader Android</h1>
 
-<p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲、播放本地音乐和管理下载。支持后台播放、锁屏控制和逐字歌词，无需 Root、Termux 或电脑常驻。</p>
+<p align="center">在 Android 上浏览 Apple Music 榜单、试听歌曲和播放本地音乐。支持并行下载、音频转换、自定义文件名和保存目录，无需 Root、Termux 或电脑常驻。</p>
 
 <p align="center">
-  <a href="https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m6-downloads"><img alt="Android Verify" src="https://img.shields.io/github/actions/workflow/status/Andrew05213/applemusic-downloader-android/android-stability.yml?branch=codex%2Fandroid-m6-downloads&amp;style=flat-square&amp;label=Android%20Verify&amp;labelColor=2B3245"></a>
+  <a href="https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml"><img alt="Android Verify" src="https://img.shields.io/github/actions/workflow/status/Andrew05213/applemusic-downloader-android/android-stability.yml?style=flat-square&amp;label=Android%20Verify&amp;labelColor=2B3245"></a>
   <a href="#下载与安装"><img alt="Android 8.0 及以上" src="https://img.shields.io/badge/Android-8.0%2B-4B67B4?style=flat-square&amp;logo=android&amp;logoColor=white&amp;labelColor=2B3245"></a>
   <a href="LICENSE"><img alt="许可证 Apache-2.0" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-Apache--2.0-4B67B4?style=flat-square&labelColor=2B3245"></a>
   <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues"><img alt="问题反馈" src="https://img.shields.io/badge/%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88-GitHub%20Issues-4B67B4?style=flat-square&logo=github&logoColor=white&labelColor=2B3245"></a>
@@ -21,13 +21,29 @@
 | 版本 | 适用场景 | 获取方式 |
 | --- | --- | --- |
 | 开发预览版 | 浏览、试听、导入本地音乐和管理音频文件 | 见 [Android 客户端文档](android/README.md) |
-| 离线测试版 | 在模拟器上验证播放与系统媒体控件 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml?query=branch%3Acodex%2Fandroid-m6-downloads) 中的 `offline-fixture` |
+| 离线测试版 | 验证下载队列、音频转换、文件导出和后台播放 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml) 中的 `offline-fixture` |
 
 离线测试包中的 `app.apk` 是测试应用，`tests.apk` 是自动化测试组件，`SHA256SUMS` 用于核对文件。测试包使用独立包名，不包含 Apple 专有库。无需登录即可体验本地播放。
 
 ## 界面与快速上手
 
-以下截图来自 [Android 15 模拟器的离线验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52786010739)，系统媒体卡片使用示例曲目《夏至》。点击图片可查看大图。
+以下截图来自 [M6 的 Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52806020643)，使用合成音频。点击图片可查看大图。
+
+### 下载与导出
+
+<p align="center">
+  <a href="docs/screenshots/downloads.png"><img src="docs/screenshots/downloads.png" width="24%" alt="下载任务页，显示可用空间、并行数、保存目录和链接输入框"></a>
+  <a href="docs/screenshots/quality.png"><img src="docs/screenshots/quality.png" width="24%" alt="默认音质菜单中的原格式、ALAC、FLAC、MP3 和 AAC-LC"></a>
+  <a href="docs/screenshots/preferences.png"><img src="docs/screenshots/preferences.png" width="24%" alt="下载偏好中的 FLAC 输出、文件名预览和自定义文件夹"></a>
+  <a href="docs/screenshots/queue-dark.png"><img src="docs/screenshots/queue-dark.png" width="24%" alt="深色模式下模拟的 HTTP 404 失败任务及重试、移除按钮"></a>
+</p>
+
+1. 打开「下载 → 下载偏好」。默认保留原格式，也可选择 ALAC、FLAC、MP3 320 kbps 或 AAC-LC 256 kbps。ALAC 和 FLAC 需要受支持的 16 或 24 位无损音源。
+2. 点击字段组合文件名。比如选用 FLAC，模板 `{tracknum:02d}. {artist} - {title}` 会生成类似 `03. 示例艺人 - 夏至.flac` 的文件名。扩展名自动添加。
+3. 点「选择文件夹」，在系统选择器中授权，再点「保存设置」。新完成的直链任务会自动另存到该目录，同名文件会追加序号。未选目录时，文件保留在应用内，可在「已下载」中点「导出文件」选择位置。
+4. 回到「下载」，粘贴有权保存的 HTTPS 音频直链，每行一条，点「加入队列」。右上角的「并行」可选 1–8 路，默认 3 路。图中的 HTTP 404 是模拟失败示例，遇到失效链接可移除任务后添加新链接。
+
+### 本地播放与系统控制
 
 <p align="center">
   <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" width="24%" alt="资料库中的导入音乐按钮、本地曲目和收藏"></a>
@@ -36,36 +52,32 @@
   <a href="docs/screenshots/lockscreen.png"><img src="docs/screenshots/lockscreen.png" width="24%" alt="锁屏时的歌曲信息和播放控制"></a>
 </p>
 
-### 导入音乐与同步歌词
+1. 打开「资料库 → 导入音乐」，用系统文件选择器选取音频。点一首歌进入播放页，拖动进度条定位，点星标收藏，点「播放队列」切歌。
+2. 点「歌词 → 选择 LRC 歌词」，选取 UTF-8 编码的 LRC 文件。普通歌词按行同步，带字词时间戳的歌词会逐字高亮。宽屏横向布局中，播放控件与歌词并排显示。
+3. 返回桌面或锁屏后，音乐会继续播放。可在通知栏、锁屏或耳机上暂停、继续和切歌。点击媒体卡片返回应用，点底栏封面展开播放页。
 
-1. 打开「资料库」，点「导入音乐」，通过系统文件选择器选取音频。移出资料库不会删除原文件。
-2. 点一首歌进入播放页。拖动进度条定位，点「播放队列」切歌，点爱心收藏。
-3. 宽屏下，播放控件和歌词并排显示。点「歌词 → 选择 LRC 歌词」，选取 UTF-8 编码的 LRC 文件。普通歌词按行同步，带字词时间戳的歌词会逐字高亮。
+<details>
+<summary>查看横屏双栏播放器</summary>
 
-### 后台播放与耳机控制
-
-1. 播放音乐后返回桌面或锁屏，歌曲会继续播放。下拉通知栏或点亮锁屏，即可查看歌名、艺人并控制播放。
-2. 用耳机的播放键暂停或继续。在连续的本地播放队列中，还可以用上一首、下一首按键切歌。具体按键和锁屏样式取决于耳机及系统设置。
-3. 点击媒体卡片回到应用，再点底栏封面展开播放页。拔出耳机或断开当前蓝牙音频输出时，播放器会响应系统的音频输出变化提醒并暂停。
-
-### 选择音质、文件名和目录
-
-1. 打开「下载 → 下载偏好」，选择原格式、ALAC、FLAC、MP3 320 kbps 或 AAC-LC 256 kbps。ALAC 和 FLAC 需要受支持的无损音源。
-2. 点击字段组合文件名，例如 `{tracknum:02d}. {artist} - {title}`。预览会自动加上扩展名。
-3. 点击「选择文件夹」，在系统选择器里授权后点「保存设置」。新完成的直链任务会自动另存到该目录，同名文件会追加序号。已下载的曲目可点「导出文件」应用新设置。
+<p align="center">
+  <a href="docs/screenshots/landscape.png"><img src="docs/screenshots/landscape.png" width="100%" alt="横屏播放器左侧显示曲目信息、进度和音量，右侧可选择 LRC 歌词"></a>
+</p>
+</details>
 
 ## 功能
 
 - **浏览与搜索**　在「主页」或「新发现」切换地区，在「搜索」中输入歌名、艺人，或粘贴 Apple Music 单曲、专辑链接。
 - **试听**　点标有「试听」的曲目播放官方片段。试听不会自动连播下一段，也不会保存为音频文件。
 - **资料库**　管理本地曲目、收藏和最近播放。只有实际开始播放的歌曲才会记入历史。
-- **直链下载**　在「下载」页粘贴有权保存的 HTTPS 音频直链，每行一条，点「加入队列」。支持 1–8 路并行（默认 3 路），可查看速度、暂停、继续和重试。队列最多保留 50 个任务，单文件最大 512 MiB。粘贴 Apple Music 单曲或专辑分享链接会进入目录查看曲目和试听。
-- **存储管理**　查看下载占用和剩余空间，按需导出或删除文件。卸载前请先导出需要保留的音乐。
+- **下载队列**　最多保留 50 个未完成任务，单文件最大 512 MiB。支持去重、查看速度、暂停、继续和失败重试。暂停后点「继续」会从头下载该文件。应用进程结束后，下次打开会恢复队列，已暂停和失败的任务等待手动处理。
+- **分享链接**　在下载页粘贴 Apple Music 单曲或专辑链接，点「查看曲目」进入公开目录浏览和试听。下载队列只接受音频直链。
+- **音质与存储**　设置变更适用于新完成的直链任务和手动导出。应用内保留原件和最近一次成功转换的版本，删除曲目不会删除已导出的副本。卸载前请先导出需要保留的音乐。[查看格式和模板字段](android/README.md#下载偏好)
+- **后台播放**　支持通知栏、锁屏和耳机按键控制。耳机或蓝牙音频设备断开时，播放器会按系统的音频输出变化提醒暂停。
 - **外观**　点击右上角的月亮或太阳切换深浅色模式，应用会记住选择。
 
 ## 参与开发
 
-Android 客户端使用 Kotlin、Jetpack Compose 和 Media3。离线验收使用 JDK 17、Gradle 8.9、Android SDK 35、NDK 27.2.12479018、CMake 3.22.1 和 Python 3。进入 `android` 目录后执行以下命令。
+Android 客户端使用 Kotlin、Jetpack Compose 和 Media3，音频转换由 FFmpegKit Audio 在设备上完成。离线验收使用 JDK 17、Gradle 8.9、Android SDK 35、NDK 27.2.12479018、CMake 3.22.1 和 Python 3。进入 `android` 目录后执行以下命令。
 
 ```sh
 python3 -m unittest -v test_fetch_auth
@@ -73,7 +85,7 @@ python3 fetch-auth.py
 gradle -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 ```
 
-[下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)独立验证账号状态和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
+[下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)覆盖账号状态、下载规则、文件名模板和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
 
 欢迎通过 [GitHub Issues](https://github.com/Andrew05213/applemusic-downloader-android/issues) 反馈问题，加入交流 QQ 群（**1131277036**）讨论，或提交 Pull Request。反馈时请附应用版本、机型、Android 版本和复现步骤。请勿上传密码、验证码、令牌、会话文件或私人音乐。
 
