@@ -284,6 +284,14 @@ def check_playback():
     passed("Cold restart retains local history and does not restore the cleared account")
 
 
+def scroll_settings_to_bottom():
+    # The first swipe may be shortened while the resized activity settles.
+    # Avoid depending on fling velocity or a fixed content height.
+    for _ in range(3):
+        shell("input", "swipe", "350", "1180", "350", "300", "450")
+        time.sleep(0.45)
+
+
 def check_settings():
     shell("am", "force-stop", APP)
     launch(cold=True)
@@ -304,7 +312,7 @@ def check_settings():
     tap(screen("settings-output", "保存设置", "取消"), "取消")
     passed("Settings return from account, change theme and region, and open download preferences")
     screen("settings-dismissed", "滚动时收起底栏", absent=("保存设置",))
-    shell("input", "swipe", "350", "1120", "350", "320", "380")
+    scroll_settings_to_bottom()
     tap(screen("settings-lyrics", "歌词字号", "宽松行距", "模糊远处歌词"), "歌词字号")
     tap(screen("size-menu", "大号", "小号"), "大号")
     tap(screen("settings-large", "大号", "宽松行距"), "宽松行距")
@@ -312,6 +320,7 @@ def check_settings():
     tap(screen("cache-menu", "64 MiB", "自动"), "64 MiB")
     tap(screen("cache-limit", "64 MiB", "清理封面缓存"), "清理封面缓存")
     tap(screen("cache-confirm", "清理封面缓存？", "确认清空"), "确认清空")
+    scroll_settings_to_bottom()
     tap(screen("settings-data", "清空最近播放", absent=("确认清空",)), "清空最近播放")
     tap(screen("settings-confirm", "确认清空", "取消"), "取消")
     tap(screen("settings-cancel", "清空最近播放", "关于", absent=("确认清空",)), "关于")
@@ -335,7 +344,7 @@ def check_settings():
     finally:
         shell("wm", "size", "720x1560")
         time.sleep(1)
-    shell("input", "swipe", "350", "1120", "350", "320", "380")
+    scroll_settings_to_bottom()
     tap(screen("lyrics-retained", "大号", "清空最近播放", "磁盘 0 KiB / 64.0 MiB"), "清空最近播放")
     tap(screen("history-confirm", "确认清空"), "确认清空")
     tap(screen("history-cleared", "关闭设置", absent=("清空最近播放",)), "关闭设置")

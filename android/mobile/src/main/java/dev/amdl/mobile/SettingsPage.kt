@@ -128,7 +128,8 @@ internal fun SettingRow(icon: ImageVector, label: String, detail: String = "",
         }
         when {
             end != null -> end()
-            checked != null -> Switch(checked, onCheckedChange = null)
+            checked != null -> Switch(checked, onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = rose))
             click != null -> Icon(Icons.Rounded.ChevronRight, null, tint = LocalContentColor.current.copy(.45f))
         }
     }
