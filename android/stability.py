@@ -376,11 +376,16 @@ def check_video_frames(moving):
                 for x in range(80, 640, 40) for c in range(3)]
 
     before = sample()
-    time.sleep(0.8)
-    after = sample()
-    delta = sum(abs(a - b) for a, b in zip(before, after)) / len(before)
-    print(f"Cover moving={moving} mean channel difference={delta:.2f}")
-    if (moving and delta < 5) or (not moving and delta > 1):
+    # Use staggered samples so a busy runner cannot alias a full loop. A
+    # paused cover must stay still across every sample, not just one pair.
+    differences = []
+    for interval in (0.55, 0.9, 0.65):
+        time.sleep(interval)
+        after = sample()
+        differences.append(sum(abs(a - b) for a, b in zip(before, after)) / len(before))
+        before = after
+    print(f"Cover moving={moving} mean channel differences={[round(d, 2) for d in differences]}")
+    if (moving and sum(d >= 5 for d in differences) < 2) or (not moving and max(differences) > 1):
         raise RuntimeError("Cover pixels did not match requested playback state")
 
 

@@ -74,11 +74,12 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
             Color.Black.copy(.42f), Color.Black.copy(.30f), Color.Black.copy(.54f)))))
         // The cover blends into the controls and the second pane without tinting the lyrics.
         val edgeCover = !grid.short && grid.height >= 620.dp && grid.font <= 1.3f
-        AnimatedVisibility(edgeCover && (grid.wide || (!lyrics && !queue)),
-            enter = fadeIn(tween(360)), exit = fadeOut(tween(220))) {
-            val width = if (grid.wide) grid.width * .51f else grid.width
-            val height = minOf(width * 1.30f, grid.height * .70f)
-            Crossfade(song, Modifier.size(width, height).graphicsLayer {
+        val showEdge = edgeCover && (grid.wide || (!lyrics && !queue))
+        val width = if (grid.wide) grid.width * .51f else grid.width
+        val height = minOf(width * 1.30f, grid.height * .70f)
+        val artworkBounds = Modifier.size(width, height)
+        AnimatedVisibility(showEdge, enter = fadeIn(tween(360)), exit = fadeOut(tween(220))) {
+            Crossfade(song, artworkBounds.graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
             }.drawWithContent {
                 drawContent()
@@ -95,7 +96,20 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                         Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(.46f), tint = Color.White.copy(.89f))
                     }
                 }
-                if (track.id == song.id) MotionVideo(motion, playing)
+            }
+        }
+        // A TextureView needs a live surface outside the poster's offscreen
+        // crossfade. Keep the poster underneath until the first frame arrives.
+        if (showEdge && motion.source != null && !motion.failed) {
+            Box(artworkBounds) {
+                MotionVideo(motion, playing)
+                if (motion.rendered) {
+                    val shade = Color(0xff100d18)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        0f to shade.copy(.20f), .25f to Color.Transparent, .62f to Color.Transparent, 1f to shade)))
+                    if (grid.wide) Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                        .62f to Color.Transparent, 1f to shade)))
+                }
             }
         }
         CompositionLocalProvider(LocalContentColor provides Color.White) {

@@ -2,6 +2,8 @@ package dev.amdl.mobile
 
 import android.animation.ValueAnimator
 import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.view.Surface
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.view.TextureView
@@ -15,7 +17,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -159,8 +160,7 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
     if (state.failed) return
     val context = LocalContext.current
     key(state, source, state.revision) {
-        val texture = remember { TextureView(context) }
-        var ready by remember { mutableStateOf(false) }
+        val texture = remember { TextureView(context).apply { isOpaque = false } }
         val player = remember {
             ExoPlayer.Builder(context).build().apply {
                 volume = 0f
@@ -170,12 +170,36 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
                     .setMaxVideoSize(1080, 1080).setMaxVideoBitrate(4_000_000).build()
             }
         }
-        AndroidView(factory = { texture }, modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f))
+        AndroidView(factory = { texture }, modifier = Modifier.fillMaxSize())
         DisposableEffect(player) {
-            player.setVideoTextureView(texture)
-            texture.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> texture.crop(player.videoSize) }
+            var surface: Surface? = null
+            fun detach() {
+                player.clearVideoSurface()
+                surface?.release()
+                surface = null
+                state.rendered = false
+            }
+            fun attach(buffer: SurfaceTexture) {
+                if (surface != null) detach()
+                surface = Surface(buffer)
+                player.setVideoSurface(surface)
+                texture.crop(player.videoSize)
+            }
+            texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(buffer: SurfaceTexture, width: Int, height: Int) = attach(buffer)
+                override fun onSurfaceTextureSizeChanged(buffer: SurfaceTexture, width: Int, height: Int) =
+                    texture.crop(player.videoSize)
+                override fun onSurfaceTextureDestroyed(buffer: SurfaceTexture): Boolean {
+                    detach()
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(buffer: SurfaceTexture) {
+                    // A decoder callback alone does not guarantee the frame reached the view.
+                    if (!state.rendered) state.rendered = true
+                }
+            }
+            if (texture.isAvailable) texture.surfaceTexture?.let(::attach)
             player.addListener(object : VideoPlayer.Listener {
-                override fun onRenderedFirstFrame() { ready = true; state.rendered = true }
                 override fun onVideoSizeChanged(videoSize: VideoSize) { texture.crop(videoSize) }
                 override fun onPlayerError(error: PlaybackException) { state.failed = true }
             })
@@ -188,7 +212,15 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
             }
             player.setMediaSource(video)
             player.prepare()
-            onDispose { state.rendered = false; player.release() }
+            onDispose {
+                texture.surfaceTextureListener = null
+                detach()
+                player.release()
+            }
+        }
+        LaunchedEffect(player) {
+            delay(15000)
+            if (!state.rendered) state.failed = true
         }
         // Read the snapshot during composition so a cover-only pause invalidates
         // this scope even when the audio state and video source do not change.
