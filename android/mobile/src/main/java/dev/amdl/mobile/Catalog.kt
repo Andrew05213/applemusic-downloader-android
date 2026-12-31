@@ -148,7 +148,10 @@ object Catalog {
             val data = JSONObject().put("trackId", item.optString("id")).put("trackName", attrs.optString("name"))
                 .put("artistName", attrs.optString("artistName")).put("trackViewUrl", attrs.optString("url"))
                 .put("trackTimeMillis", attrs.optLong("durationInMillis")).put("previewUrl", preview)
-                .put("artworkUrl100", art)
+                .put("artworkUrl100", art).put("collectionName", attrs.optString("albumName"))
+                .put("composerName", attrs.optString("composerName")).put("isrc", attrs.optString("isrc"))
+                .put("trackNumber", attrs.optString("trackNumber")).put("discNumber", attrs.optString("discNumber"))
+                .put("releaseDate", attrs.optString("releaseDate")).put("primaryGenreName", attrs.optJSONArray("genreNames")?.optString(0))
             row(data, country, false)?.let { add(it) }
         }
     }
@@ -242,7 +245,7 @@ object Catalog {
             .takeIf { allowed(it) { host -> host == "music.apple.com" } }
             ?: "https://music.apple.com/$store/song/$id"
         val seconds = (item.optLong("trackTimeMillis", 0L) / 1000L).coerceIn(0L, 86400L).toInt()
-        return Song("apple:$store:$id", title, artist, art, sample, seconds, link, true)
+        return Song("apple:$store:$id", title, artist, art, sample, seconds, link, true, tags = TrackTags.catalog(item, art))
     }
 
     private fun rows(array: JSONArray?, limit: Int, convert: (JSONObject) -> Song?): List<Song> {

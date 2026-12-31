@@ -40,9 +40,21 @@ class AudioOutputTest {
                 for (quality in AudioQuality.entries.drop(1)) {
                     if (bits == 24 && quality in listOf(AudioQuality.MP3, AudioQuality.AAC)) continue
                     val out = File(root, "$bits-${quality.name}.part")
-                    AudioConverter.convert(wav, out, quality)
+                    val jpeg = File(root, "cover.jpg")
+                    if (!jpeg.exists()) {
+                        val image = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+                        jpeg.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+                        image.recycle()
+                    }
+                    AudioConverter.convert(wav, out, quality, fields = mapOf("album" to "Test Album"), cover = jpeg)
                     val info = AudioConverter.probe(out)
                     assertEquals(quality.codec, info.codec)
+                    assertEquals("Test Album", info.tags["album"])
+                    val reader = android.media.MediaMetadataRetriever()
+                    try {
+                        reader.setDataSource(out.path)
+                        assertNotNull(reader.embeddedPicture)
+                    } finally { reader.release() }
                     assertEquals(48000, info.rate)
                     assertEquals(2, info.channels)
                     assertEquals(2.0, info.duration, 0.1)

@@ -134,7 +134,8 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
             prefs.getString("$id:collection", null)?.let { put("album", it) }
             prefs.getInt("$id:number", 0).takeIf { it > 0 }?.let { put("tracknum", it.toString()) }
         }
-        val fields = fallback + tags(source, song, codec) + info?.tags.orEmpty().filterKeys { it != "codec" }
+        val fields = fallback + tags(source, song, codec) + info?.tags.orEmpty().filterKeys { it != "codec" } +
+            TrackTags.saved(prefs, id)
         val name = OutputNaming.render(choice.pattern, fields, ext)
         val subfolder = OutputNaming.folder(choice.folder, fields + ("id" to id))
         val mime = when (ext) {
@@ -149,7 +150,12 @@ internal class AudioExports(private val root: File, private val prefs: SharedPre
             val temp = File(folder, "$id.part")
             try {
                 temp.delete()
-                AudioConverter.convert(source, temp, quality, requireNotNull(info))
+                val cover = fields["art"]?.let { url ->
+                    runCatching { File(folder, "$id.jpg").apply { writeBytes(TrackTags.cover(url)) } }.getOrNull()
+                }
+                try {
+                    AudioConverter.convert(source, temp, quality, requireNotNull(info), fields, cover)
+                } finally { cover?.delete() }
                 if (!temp.renameTo(cached)) throw IOException()
             } finally { temp.delete() }
         }

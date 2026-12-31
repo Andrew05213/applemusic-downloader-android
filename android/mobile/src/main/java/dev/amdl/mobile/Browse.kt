@@ -269,7 +269,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                             }, enabled = downloads.ready && !downloads.wrapperBusy && !downloads.shares.busy,
                                 colors = ButtonDefaults.buttonColors(contentColor = Color.White)) { Text("下载全部") }
                             TextButton({
-                                downloads.batch = BatchDraft(kind, name, found.songs.map { TrackLabel(it.title, it.artist, it.appleTrackId()) })
+                                downloads.batch = BatchDraft(kind, name, found.songs.map { TrackLabel(it.title, it.artist, it.appleTrackId(), it.tags) })
                             }) { Text("批量下载") }
                         }
                     }

@@ -8,7 +8,8 @@ import java.util.UUID
 
 internal enum class BatchKind(val label: String) { ALBUM("专辑"), PLAYLIST("歌单") }
 
-internal data class TrackLabel(val title: String, val artist: String = "", val catalogId: String? = null)
+internal data class TrackLabel(val title: String, val artist: String = "", val catalogId: String? = null,
+                               val tags: Map<String, String> = emptyMap())
 internal data class SourceTrack(val url: HttpUrl, val label: TrackLabel, val number: Int)
 internal data class SourceList(val name: String, val tracks: List<SourceTrack>)
 
@@ -18,12 +19,13 @@ internal data class BatchTrack(val id: String, val kind: BatchKind, val name: St
     val number: Int, val label: TrackLabel) {
     fun encode(): JSONObject = JSONObject().put("id", id).put("kind", kind.name)
         .put("name", name).put("number", number).put("title", label.title).put("artist", label.artist)
-        .put("catalogId", label.catalogId)
+        .put("catalogId", label.catalogId).put("tags", JSONObject(label.tags))
 
     companion object {
         fun decode(row: JSONObject) = BatchTrack(row.getString("id"), BatchKind.valueOf(row.getString("kind")),
             row.getString("name"), row.getInt("number"), TrackLabel(row.getString("title"), row.getString("artist"),
-                row.optString("catalogId").takeIf { it.matches(Regex("[1-9][0-9]{0,19}")) }))
+                row.optString("catalogId").takeIf { it.matches(Regex("[1-9][0-9]{0,19}")) },
+                TrackTags.read(row.optJSONObject("tags"))))
             .also { require(uuid(it.id) && it.number > 0 && it.name.length in 1..120) }
     }
 }

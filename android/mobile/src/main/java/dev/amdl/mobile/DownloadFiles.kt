@@ -43,6 +43,15 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
         refreshSpace()
     }
 
+    fun updateTags(song: Song, fields: Map<String, String>) {
+        val id = song.id.removePrefix("download:")
+        prefs.edit().putString("$id:tags", org.json.JSONObject(fields).toString())
+            .putString("$id:artwork", fields["art"]).remove("format:$id").remove("output:$id").apply()
+        exports.results.remove(song.id)
+        completed = completed.map { if (it.id != song.id) it else song.copy(title = fields["title"] ?: song.title,
+            artist = fields["artist"] ?: song.artist, artwork = fields["art"] ?: song.artwork) }
+    }
+
     suspend fun removed(song: Song) {
         exports.forget(song)
         sizes = sizes - song.id
@@ -73,7 +82,8 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
                 "audio/wav", "audio/x-wav" -> "wav"
                 else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
             }
-            return Song("download:" + destination.name, title.take(150), artist.take(150), artwork,
+            val edits = TrackTags.saved(prefs, destination.name)
+            return Song("download:" + destination.name, edits["title"] ?: title.take(150), edits["artist"] ?: artist.take(150), artwork,
                 Uri.fromFile(destination).toString(), (ms / 1000).toInt(), link, false, suffix)
         } catch (_: Exception) {
             throw TransferError("无法识别有效的音频文件，未保存")

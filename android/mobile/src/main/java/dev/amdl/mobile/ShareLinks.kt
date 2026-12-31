@@ -75,7 +75,7 @@ internal class SourceIndex private constructor(
             if (reason != null) {
                 conflicts += "第 ${index + 1} 首「${song.title.take(32)}」$reason"
             } else {
-                tracks += SourceTrack(requireNotNull(url), TrackLabel(song.title.take(150), song.artist.take(150), id), index + 1)
+                tracks += SourceTrack(requireNotNull(url), TrackLabel(song.title.take(150), song.artist.take(150), id, song.tags), index + 1)
             }
         }
         if (conflicts.isNotEmpty())

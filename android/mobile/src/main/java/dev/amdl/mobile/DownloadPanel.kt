@@ -207,6 +207,7 @@ internal fun LazyListScope.downloadPanel(model: Downloads, audio: Playback, lib:
                     Action(Icons.Rounded.DeleteOutline, "删除文件") { confirm = true }
                 }
             }
+            if (!model.isExporting(song)) EditTags(files, song)
             if (confirm) AlertDialog(onDismissRequest = { confirm = false },
                 title = { Text("删除已下载的音频？") }, text = { Text(song.title + " 将从应用资料库中删除，已导出的副本不受影响。") },
                 confirmButton = { TextButton({

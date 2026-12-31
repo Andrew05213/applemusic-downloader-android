@@ -48,7 +48,8 @@ internal object AudioConverter {
             media.duration?.toDoubleOrNull() ?: 0.0, attrs.optLong("bit_rate"), tags)
     }
 
-    fun convert(source: File, destination: File, quality: AudioQuality, original: AudioInfo = probe(source)) {
+    fun convert(source: File, destination: File, quality: AudioQuality, original: AudioInfo = probe(source),
+                fields: Map<String, String> = emptyMap(), cover: File? = null) {
         require(quality != AudioQuality.SOURCE && source != destination && !destination.exists())
         val lossless = quality == AudioQuality.FLAC || quality == AudioQuality.ALAC
         if (lossless && (!original.lossless || original.bits !in listOf(16, 24)))
@@ -71,8 +72,13 @@ internal object AudioConverter {
         }
         val stereo = if (lossless) emptyArray() else arrayOf("-ac", "2", "-ar",
             if (original.rate == 48000) "48000" else "44100")
+        val image = if (cover == null) emptyArray() else arrayOf("-protocol_whitelist", "file",
+            "-f", "image2", "-pattern_type", "none", "-i", cover.absolutePath)
+        val picture = if (cover == null) arrayOf("-vn") else arrayOf("-map", "1:v:0",
+            "-c:v", "copy", "-disposition:v:0", "attached_pic")
         val session = FFmpegKit.executeWithArguments(arrayOf("-nostdin", "-n", "-v", "error", "-xerror",
-            *inputOptions, "-i", source.absolutePath, "-map", "0:a:0", "-map_metadata", "0", "-vn",
+            *inputOptions, "-i", source.absolutePath, *image, "-map", "0:a:0", "-map_metadata", "0", *picture,
+            *TrackTags.arguments(fields),
             "-threads", "2", *stereo, *options, destination.absolutePath))
         if (!ReturnCode.isSuccess(session.returnCode)) throw TransferError("音频转换失败，请检查格式和可用空间")
         val result = probe(destination)

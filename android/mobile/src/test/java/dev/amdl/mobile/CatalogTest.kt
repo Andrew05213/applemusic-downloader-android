@@ -77,6 +77,16 @@ class CatalogTest {
         assertFalse(Catalog.isPreview("https://audio-ssl.itunes.apple.com:444/a.m4a"))
     }
 
+    @Test fun catalogMetadataIsBoundedAndKeepsAlbumTrackOrder() {
+        val tags = TrackTags.catalog(JSONObject("""{"collectionName":"Original","trackNumber":3,
+            "trackCount":10,"releaseDate":"2025-12-31"}"""), "https://a.mzstatic.com/600x600bb.jpg")
+        assertEquals("Original", tags["album"])
+        assertTrue(tags.getValue("art").endsWith("1200x1200bb.jpg"))
+        val args = TrackTags.arguments(tags + ("title" to "x -i y")).toList()
+        assertTrue("track=3/10" in args && "date=2025" in args && "title=x -i y" in args)
+        assertFalse("-i" in args)
+    }
+
     @Test fun cardIdsAreCheckedBeforeBuildingDetailLinks() {
         val rows = org.json.JSONArray("""[{"artistId":12,"artistName":"Sky"},
             {"artistId":"../private","artistName":"Rain"},{"artistId":12,"artistName":"Sky"}]""")

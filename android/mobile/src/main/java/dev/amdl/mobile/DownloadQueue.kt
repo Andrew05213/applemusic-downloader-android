@@ -279,6 +279,8 @@ internal class DownloadQueue(
                         task.batch?.let { group ->
                             editor.putString(task.id + ":collection", group.name)
                                 .putString(task.id + ":group", group.id)
+                                .putString(task.id + ":tags", org.json.JSONObject(group.label.tags).toString())
+                                .putString(task.id + ":artwork", group.label.tags["art"])
                                 .putString(task.id + ":catalogId", group.label.catalogId)
                                 .putInt(task.id + ":number", group.number)
                         }
@@ -372,7 +374,7 @@ internal class DownloadQueue(
                             }
                         }
                     }
-                    files.inspect(part, target, task.title, task.batch?.label?.artist?.ifBlank { null })
+                    files.inspect(part, target, task.title, task.batch?.label?.artist?.ifBlank { null }, task.batch?.label?.tags?.get("art"))
                 }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()

@@ -38,7 +38,7 @@ import dev.amdl.wrapper.lite.WrapperLiteRuntime
 data class Song(
     val id: String, val title: String, val artist: String, val artwork: String?,
     val source: String?, val length: Int, val link: String?, val preview: Boolean,
-    val suffix: String? = null
+    val suffix: String? = null, val tags: Map<String, String> = emptyMap()
 )
 val rose = Color(0xFFFA3156)
 val pages = listOf("主页", "新发现", "资料库", "下载", "搜索")
