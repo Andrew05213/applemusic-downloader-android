@@ -28,7 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun AboutSettings(model: AppSettings, card: Color, queue: DownloadQueue, account: AccountController) {
+internal fun AboutSettings(model: AppSettings, card: Color, downloads: Downloads, account: AccountController) {
     val context = LocalContext.current
     val browser = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
@@ -61,7 +61,7 @@ internal fun AboutSettings(model: AppSettings, card: Color, queue: DownloadQueue
     SettingsGroup("项目与交流", card) {
         SettingRow(Icons.Rounded.Code, "GitHub 仓库", "Andrew05213 / applemusic-downloader-android", { open("") })
         SettingRow(Icons.Rounded.BugReport, "反馈问题", click = { open("/issues") })
-        Diagnostics(queue, account)
+        Diagnostics(downloads, account, model.checklist)
         SettingRow(Icons.Rounded.Forum, "交流 QQ 群", "1131277036", {
             clipboard.setText(AnnotatedString("1131277036"))
             notice("已复制 QQ 群号")
@@ -70,7 +70,9 @@ internal fun AboutSettings(model: AppSettings, card: Color, queue: DownloadQueue
 }
 
 @Composable
-private fun Diagnostics(queue: DownloadQueue, account: AccountController) {
+internal fun Diagnostics(downloads: Downloads, account: AccountController, checks: DeviceChecklist, snapshot: DeviceFacts? = null) {
+    val queue = downloads.direct
+    var scanning by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var report by rememberSaveable { mutableStateOf("") }
@@ -94,21 +96,24 @@ private fun Diagnostics(queue: DownloadQueue, account: AccountController) {
             }
         }
     }
-    SettingRow(Icons.Rounded.Description, "导出诊断", if (report.isEmpty()) message else "", {
+    val preview: () -> Unit = {
         message = ""
-        // Only predefined build information and aggregate state. Never include logs,
-        // account identifiers, track metadata, user-entered URLs or storage paths.
-        report = listOf(
-            "AMDL Android ${BuildConfig.VERSION_NAME}",
-            "系统 API ${android.os.Build.VERSION.SDK_INT}",
-            "离线测试版  ${if (BuildConfig.M3_FIXTURE) "是" else "否"}",
-            "账号组件  ${if (account.supported) "可用" else "不可用"}",
-            "下载队列  ${if (queue.ready) "就绪" else "未就绪"}",
-            "正在下载  ${queue.runningCount} / ${queue.concurrency}",
-            "输出格式  ${queue.files.exports.settings.quality.label}",
-            "可用空间  ${bytesLabel(queue.files.available)}"
-        ).joinToString("\n")
-    })
+        scanning = true
+        scope.launch {
+            try {
+                val device = snapshot ?: DeviceChecks.scan(context, queue.files.root,
+                    queue.files.exports.settings.tree, downloads.shares.document)
+                report = diagnosticText(device, account.status(), QueueSummary.from(queue), checks.results)
+            } finally {
+                scanning = false
+            }
+        }
+    }
+    SettingRow(Icons.Rounded.Description, "导出诊断", when {
+        scanning -> "正在检查本机状态…"
+        message.isNotEmpty() -> message
+        else -> "先预览，不包含账号标识、链接和路径"
+    }, if (scanning) null else preview)
     if (report.isNotEmpty()) AlertDialog(onDismissRequest = { report = "" },
         title = { Text("诊断预览") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

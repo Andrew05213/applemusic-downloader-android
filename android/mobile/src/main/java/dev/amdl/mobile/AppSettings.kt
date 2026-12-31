@@ -58,6 +58,7 @@ internal data class Appearance(
 internal val LocalAppearance = compositionLocalOf { Appearance() }
 
 internal class AppSettings(app: Application) : AndroidViewModel(app) {
+    internal val checklist by lazy { DeviceChecklist(app) }
     private val prefs = app.getSharedPreferences("appearance", 0)
     var appearance by mutableStateOf(Appearance.read(prefs))
         private set

@@ -40,10 +40,12 @@ internal class AccountModel(app: Application, private val offline: okhttp3.Call.
         private set
     override var regionFailed by mutableStateOf(false)
         private set
-    private var signingOut = false
+    override var signingOut by mutableStateOf(false)
+        private set
     override var canClear by mutableStateOf(false)
         private set
-    private var checked = false
+    override var checked by mutableStateOf(false)
+        private set
     private var cancelled = false
     override var busy by mutableStateOf(false)
         private set

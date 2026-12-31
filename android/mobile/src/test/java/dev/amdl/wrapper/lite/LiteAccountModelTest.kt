@@ -2,6 +2,8 @@ package dev.amdl.wrapper.lite
 
 import android.app.Application
 import androidx.lifecycle.ViewModelStore
+import dev.amdl.mobile.AccountPhase
+import dev.amdl.mobile.status
 import dev.amdl.mobile.CloudLibrary
 import dev.amdl.mobile.CloudPlaylist
 import dev.amdl.mobile.CloudShelf
@@ -69,8 +71,11 @@ class LiteAccountModelTest {
     }
 
     @Test fun missingServiceOffersOnlyExistingCacheForRemoval() = runTest {
+        assertEquals(AccountPhase.UNCHECKED, model.status().phase)
         model.open()
+        assertEquals(AccountPhase.CHECKING, model.status().phase)
         advanceUntilIdle()
+        assertEquals(AccountPhase.UNAVAILABLE, model.status().phase)
         assertSignedOut()
         assertFalse(model.canClear)
         cache()
@@ -95,6 +100,7 @@ class LiteAccountModelTest {
             assertSignedOut()
             assertTrue(model.canClear)
             assertEquals("denied", model.error)
+            assertEquals(AccountPhase.DENIED, model.status().phase)
         }
     }
 
@@ -119,6 +125,8 @@ class LiteAccountModelTest {
         assertTrue(runtime.ready)
         assertEquals("jp", model.region)
         assertEquals("retry", model.error)
+        assertEquals(AccountPhase.SIGNED_IN, model.status().phase)
+        assertTrue(model.status().libraryError)
         assertFalse(model.fetching)
     }
 
@@ -137,6 +145,7 @@ class LiteAccountModelTest {
         assertSignedOut()
         assertTrue(model.canClear)
         assertNotNull(model.error)
+        assertEquals(AccountPhase.DISCONNECTED, model.status().phase)
         verify(cloud, times(1)).playlists()
     }
 
@@ -145,6 +154,7 @@ class LiteAccountModelTest {
         attach()
         advanceUntilIdle()
         model.logout()
+        assertEquals(AccountPhase.CLEARING, model.status().phase)
         assertSignedOut()
         advanceUntilIdle()
         assertFalse(file.exists())

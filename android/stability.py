@@ -1,4 +1,4 @@
-"""M10 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""M11 offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -76,6 +76,8 @@ def screen(name, *required, absent=()):
                         continue
                     for key in ("text", "content-desc"):
                         if label := node.get(key):
+                            if label in ("未测", "异常") and label in labels:
+                                continue
                             labels[label] = node.get("bounds")
                 if all(label in labels for label in required) and not any(label in labels for label in absent):
                     capture(name)
@@ -251,7 +253,7 @@ def check_account(home):
     library = screen("library", "导入音乐", "Apple Music 账号", "下载的音乐")
     tap(library, "Apple Music 账号")
     blocked = ("前往 Apple Music 授权", "恢复已有会话", "正在验证账号…")
-    screen("fallback", "暂时无法登录", "退出登录", absent=blocked)
+    screen("fallback", "暂时无法登录", "清除本机记录", absent=blocked + ("退出登录",))
     passed("Missing runtime leaves the synthetic cache removable and login unavailable")
 
     # Simulate loss of our own secondary process, never the foreground app or another package.
@@ -264,13 +266,16 @@ def check_account(home):
     shell("input", "keyevent", "4")
     library = screen("survived", "导入音乐", "Apple Music 账号")
     tap(library, "Apple Music 账号")
-    account = screen("reopened", "暂时无法登录", "退出登录", absent=blocked)
+    account = screen("reopened", "暂时无法登录", "清除本机记录", absent=blocked + ("退出登录",))
     if pid(APP) != ui or pid(ENGINE) == service:
         raise RuntimeError("Unexpected UI restart or missing service restart")
     passed("Service loss and rebind preserve the original UI process")
 
-    tap(account, "退出登录")
-    screen("cleared", "暂时无法登录", absent=blocked + ("退出登录",))
+    tap(account, "清除本机记录")
+    tap(screen("account-clear-confirm", "清除本机账号记录？", "取消"), "取消")
+    tap(screen("account-clear-cancel", "清除本机记录"), "清除本机记录")
+    tap(screen("account-clear-retry", "确认清除"), "确认清除")
+    screen("cleared", "暂时无法登录", absent=blocked + ("退出登录", "清除本机记录", "确认清除"))
     if shell("run-as", APP, "ls", "no_backup").splitlines().count("wrapper-lite"):
         raise RuntimeError("Cached account data remains after logout")
     if pid(APP) != ui:
@@ -306,7 +311,7 @@ def check_playback():
     tap(home, "资料库")
     local = screen("retained", "下载的音乐", "Apple Music 账号")
     tap(local, "Apple Music 账号")
-    screen("clean-account", "暂时无法登录", absent=("退出登录", "恢复已有会话", "正在验证账号…"))
+    screen("clean-account", "暂时无法登录", absent=("退出登录", "清除本机记录", "恢复已有会话", "正在验证账号…"))
     passed("Cold restart retains local history and does not restore the cleared account")
 
 
@@ -502,6 +507,47 @@ def check_shares():
     passed("Android Sharesheet, persisted M3U grant, offline catalog matching, ordered WAV downloads, deduplication and unlink")
 
 
+def check_device():
+    # The test records and then clears a synthetic result to exercise persistence.
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("device-home", "打开设置"), "打开设置")
+    tap(screen("device-entry", "设备自检", "尚未检查账号"), "设备自检")
+    tap(screen("device-checks", "本机存储与队列就绪", "真机手测", "尚未检查账号", "重新检查"), "重新检查")
+    tap(screen("device-refreshed", "真机手测", "已测 0 / 5 · 异常 0"), "真机手测")
+    tap(screen("device-manual", "本地音频", "未测", "异常", "返回自检"), "异常")
+    tap(screen("device-marked", "已测 1 / 5 · 异常 1", "返回自检"), "返回自检")
+    tap(screen("device-returned", "Apple Music 账号", "已测 1 / 5 · 异常 1"), "Apple Music 账号")
+    screen("device-account", "暂时无法登录", "返回", absent=("退出登录", "清除本机记录"))
+    shell("input", "keyevent", "4")
+    screen("device-account-result", "设备自检", "暂时无法登录", "真机手测")
+    scroll_settings_to_bottom()
+    tap(screen("device-storage", "导出诊断", "M3U 音源库", "后台活动", "授权有效"), "导出诊断")
+    tap(screen("device-report", "诊断预览", "另存为文本"), "另存为文本")
+    tap_picker("save")
+    screen("device-exported", "诊断文件已保存")
+    filenames = shell("find", "/sdcard/Download", "-name", "AMDL-diagnostics.txt").splitlines()
+    if len(filenames) != 1:
+        raise RuntimeError("Expected one diagnostic report in Downloads")
+    report = adb("exec-out", "cat", filenames[0]).stdout.decode()
+    for text in ("x86_64", "离线测试版", "本地音频 异常", "已测 1 / 5", "导出目录  授权有效", "账号状态  暂时无法登录"):
+        if text not in report:
+            raise RuntimeError(f"Diagnostic field missing: {text}")
+    if any(value in report for value in ("content:", "http:", "https:", "/sdcard", "AMDL-Exports", "AMDL.m3u",
+                                         "Morning", "example.org", "token_cache", "Bearer ", "@")):
+        raise RuntimeError("Unexpected private data in diagnostic export")
+    if "amdl-check-" in shell("run-as", APP, "ls", "files/music"):
+        raise RuntimeError("Storage probe left a temporary file")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("device-relaunch", "打开设置"), "打开设置")
+    tap(screen("device-after-restart", "设备自检"), "设备自检")
+    tap(screen("device-retained", "真机手测", "已测 1 / 5 · 异常 1"), "真机手测")
+    tap(screen("device-reset", "未测", "本地音频"), "未测")
+    screen("device-reset-done", "已测 0 / 5 · 异常 0")
+    passed("Local storage probe and cleanup, account status, manual checklist persistence, system export and redaction")
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or shell("getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Requires a disposable GitHub-hosted emulator")
@@ -510,7 +556,7 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M10 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## M11 offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
         check_downloads()
@@ -524,6 +570,7 @@ def main():
         check_motion()
         check_batches()
         check_shares()
+        check_device()
         events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
         if APP in events:
             raise RuntimeError("App crash or ANR in Android event log")

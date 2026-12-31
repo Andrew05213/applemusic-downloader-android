@@ -46,7 +46,14 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     private val caFile = File(app.noBackupFilesDir, "wrapper-lite-ca.pem")
     private var client by mutableStateOf<CloudLibrary?>(null)
     private var operation = 0L
-    private var checked = false
+    override var checked by mutableStateOf(false)
+        private set
+    override var disconnected by mutableStateOf(false)
+        private set
+    override var signingOut by mutableStateOf(false)
+        private set
+    override var authorizationDenied by mutableStateOf(false)
+        private set
     private var cancelled = false
     private var loading: Job? = null
     private var regionJob: Job? = null
@@ -94,6 +101,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
         WrapperLiteRuntime.initialize(app)
         removeLossObserver = WrapperLiteRuntime.observeLoss {
             checked = false
+            disconnected = !signingOut
             if (client != null || busy) {
                 forget()
                 prompt = null
@@ -112,6 +120,8 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     override fun login() {
         if (busy || !supported) return
         checked = true
+        disconnected = false
+        authorizationDenied = false
         val owner = ids.incrementAndGet()
         operation = owner
         cancelled = false
@@ -169,6 +179,8 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     override fun restore() {
         if (busy) return
         checked = true
+        disconnected = false
+        authorizationDenied = false
         busy = true
         prompt = null
         error = null
@@ -392,6 +404,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     private fun invalidateIfDenied(failure: CloudLibrary.Failure): Boolean {
         if (failure.status != 401 && failure.status != 403) return false
         forget()
+        authorizationDenied = true
         canClear = cachedSessionPresent()
         error = failure.message
         return true
@@ -441,6 +454,9 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
     override fun logout() {
         if (busy) return
         cancel()
+        signingOut = true
+        authorizationDenied = false
+        disconnected = false
         forget()
         busy = true
         prompt = null
@@ -462,6 +478,7 @@ internal class LiteAccountModel(app: Application) : AndroidViewModel(app), Accou
                 canClear = !wiped
                 if (!wiped) error = "已退出当前会话，但未能清除本机引擎数据"
             } finally {
+                signingOut = false
                 operation = 0
                 prompt = null
                 WrapperLiteRuntime.onAnswerRejected = null

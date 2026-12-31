@@ -30,9 +30,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun SettingsPage(model: AppSettings, directory: Directory, queue: DownloadQueue,
+internal fun SettingsPage(model: AppSettings, directory: Directory, downloads: Downloads,
     account: AccountController, library: Library, dark: Boolean,
     close: () -> Unit, showAccount: () -> Unit, showDownloads: () -> Unit) {
+    val queue = downloads.direct
+    var checks by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
     fun back() { if (about) about = false else close() }
     BackHandler { back() }
@@ -41,6 +43,10 @@ internal fun SettingsPage(model: AppSettings, directory: Directory, queue: Downl
     val aboutScroll = rememberScrollState()
     val card = if (dark) Color(0xff212124) else Color.White
     val bg = if (dark) Color(0xff0e0e10) else Color(0xfff3f3f7)
+    if (checks) {
+        DeviceCheckPage(downloads, account, model.checklist, card, bg, { checks = false }, showAccount, showDownloads)
+        return
+    }
     Box(Modifier.fillMaxSize().background(bg)) {
         Box(Modifier.fillMaxWidth().height(340.dp).background(Brush.verticalGradient(
             listOf(rose.copy(if (dark) .21f else .12f), Color.Transparent))))
@@ -58,13 +64,17 @@ internal fun SettingsPage(model: AppSettings, directory: Directory, queue: Downl
                         CloseSettings(card, close)
                         Spacer(Modifier.width(14.dp))
                     }
-                    Text(if (about) "关于" else "设置与状态", fontWeight = FontWeight.Bold,
+                    Text(if (about) "关于" else "设置与状态", Modifier.weight(1f), fontWeight = FontWeight.Bold,
                         fontSize = Grid.current.titleSize)
+                    TextButton({ checks = true }) {
+                        Icon(Icons.Rounded.FactCheck, null, Modifier.size(20.dp))
+                        Text("设备自检", Modifier.padding(start = 6.dp))
+                    }
                 }
                 Column(Modifier.weight(1f).widthIn(max = 660.dp).fillMaxWidth()
                     .verticalScroll(if (about) aboutScroll else settingsScroll)
                     .padding(bottom = if (wide) 28.dp else 12.dp)) {
-                    if (about) AboutSettings(model, card, queue, account)
+                    if (about) AboutSettings(model, card, downloads, account)
                     else Preferences(model, directory, queue, account, library, card, showAccount, showDownloads)
                 }
                 if (!wide) Box(Modifier.padding(vertical = 12.dp)) {
@@ -161,17 +171,7 @@ private fun Preferences(model: AppSettings, directory: Directory, queue: Downloa
     val files = queue.files
     LaunchedEffect(files) { files.refreshSpace() }
     SettingsGroup("账号与浏览", card) {
-        val status = when {
-            account.busy -> "正在验证账号…"
-            account.signedIn -> when (account.membership) {
-                Membership.Active -> "已登录 · 订阅有效"
-                Membership.Inactive -> "已登录 · 订阅未生效"
-                Membership.Unknown -> "已登录 · 订阅状态未确认"
-            }
-            account.canRestore -> "可恢复已有会话"
-            !account.canLogin -> "暂时无法登录"
-            else -> "未登录"
-        }
+        val status = account.status().summary
         SettingRow(Icons.Rounded.AccountCircle, "Apple Music 账号", status, showAccount)
         Choice(Icons.Rounded.Public, "浏览地区", regions.keys, directory.country, { regions[it] ?: it }, directory::region)
     }

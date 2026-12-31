@@ -16,7 +16,8 @@ internal class ShareDownloads(
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("source-library", Context.MODE_PRIVATE)
     private val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
-    private var document by mutableStateOf(prefs.getString("document", null)?.let(Uri::parse))
+    internal var document by mutableStateOf(prefs.getString("document", null)?.let(Uri::parse))
+        private set
     val linked get() = document != null
     var busy by mutableStateOf(false)
         private set

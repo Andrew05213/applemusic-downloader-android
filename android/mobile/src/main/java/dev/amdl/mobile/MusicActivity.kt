@@ -185,7 +185,7 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
     }
     if (settingsOpen) {
         holder.SaveableStateProvider("settings") {
-            SettingsPage(settings, dir, downloads.direct, account, lib, dark,
+            SettingsPage(settings, dir, downloads, account, lib, dark,
                 close = { settingsOpen = false }, showAccount = { accountOpen = true },
                 showDownloads = { settingsOpen = false; navigate(3) })
         }

@@ -20,6 +20,15 @@ internal fun AccountPage(model: AccountController, downloads: Downloads, close: 
     val playlists = model.playlists
     val songs = model.songs
     val region = model.region
+    val status = model.status()
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear && model.canClear && !model.busy) {
+        AlertDialog(onDismissRequest = { confirmClear = false },
+            title = { Text(if (model.signedIn) "退出登录？" else "清除本机账号记录？") },
+            text = { Text("清除本机登录记录，下次需重新登录。已下载的音乐和队列会保留。") },
+            confirmButton = { TextButton({ confirmClear = false; model.logout() }) { Text("确认清除") } },
+            dismissButton = { TextButton({ confirmClear = false }) { Text("取消") } })
+    }
     fun back() {
         if (model.shelf == CloudShelf.Tracks) model.browse(CloudShelf.Playlists)
         else { model.leave(); close() }
@@ -32,13 +41,15 @@ internal fun AccountPage(model: AccountController, downloads: Downloads, close: 
                 Action(Icons.Rounded.ChevronLeft, "返回", 30, rose, ::back)
                 Text("Apple Music 账号", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
-                if (model.canClear && !model.busy) TextButton(model::logout) { Text("退出登录") }
+                if (model.canClear && !model.busy) TextButton({ confirmClear = true }) {
+                    Text(if (model.signedIn) "退出登录" else "清除本机记录")
+                }
             }
             key(model.shelf, model.playlist?.id) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(margin),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (model.busy || model.fetching) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                    if (model.busy) item { Text("正在验证账号…") }
+                    if (model.busy) item { Text(status.phase.label) }
                     model.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                     if (!model.signedIn) {
                         if (!model.busy) item {
@@ -48,9 +59,13 @@ internal fun AccountPage(model: AccountController, downloads: Downloads, close: 
                                 Spacer(Modifier.height(16.dp))
                                 Text("暂时无法登录", style = MaterialTheme.typography.titleLarge)
                                 Spacer(Modifier.height(8.dp))
-                                Text("$missing。你仍可使用搜索、试听和本地音乐。",
+                                Text(if (BuildConfig.M3_FIXTURE) "离线测试版不提供账号登录。可继续体验本地播放和文件管理。"
+                                    else "本机账号组件未就绪。你仍可使用搜索、试听和本地音乐。",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (status.canClear) Text("检测到本机记录，当前未登录。")
+                                if (!BuildConfig.M3_FIXTURE) TextButton(model::restore) { Text("重新检查账号") }
                             } else {
+                                Text(status.summary, style = MaterialTheme.typography.titleMedium)
                                 Text("授权后可查看云端歌单与歌曲。此操作不会更改浏览地区。")
                                 Spacer(Modifier.height(18.dp))
                                 Button(model::login, Modifier.fillMaxWidth()) { Text("前往 Apple Music 授权") }
@@ -63,11 +78,7 @@ internal fun AccountPage(model: AccountController, downloads: Downloads, close: 
                     item {
                         Text(region?.let { "账号地区 · " + it.uppercase() } ?: "已登录 Apple Music",
                             style = MaterialTheme.typography.titleMedium)
-                        Text(when (model.membership) {
-                            Membership.Active -> "订阅有效"
-                            Membership.Inactive -> "订阅未生效"
-                            Membership.Unknown -> "订阅状态未确认"
-                        }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(status.subscription, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row {
                             if (region == null) TextButton(model::showRegion, enabled = !model.loadingRegion) {
                                 Text(when {

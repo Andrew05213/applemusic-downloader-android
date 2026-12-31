@@ -1,6 +1,10 @@
 package dev.amdl.mobile
 
 internal interface AccountController {
+    val checked: Boolean
+    val signingOut: Boolean
+    val disconnected: Boolean get() = false
+    val authorizationDenied: Boolean get() = false
     val supported: Boolean
     val canLogin: Boolean
     val canRestore: Boolean
