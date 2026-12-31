@@ -25,14 +25,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import dev.amdl.wrapper.lite.WrapperLiteRuntime
 
-private val regions = mapOf("cn" to "中国大陆", "us" to "美国", "jp" to "日本", "hk" to "香港", "tw" to "台湾", "gb" to "英国")
+internal val regions = mapOf("cn" to "中国大陆", "us" to "美国", "jp" to "日本", "hk" to "香港", "tw" to "台湾", "gb" to "英国")
 
 @Composable
 fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio: Playback,
-           theme: () -> Unit, dark: Boolean, compact: (Boolean) -> Unit, navigate: (Int) -> Unit,
-           showAccount: () -> Unit, pick: (List<Song>, Int) -> Unit) {
+           theme: () -> Unit, dark: Boolean, scroll: LazyListState, navigate: (Int) -> Unit,
+           showAccount: () -> Unit, showSettings: () -> Unit, pick: (List<Song>, Int) -> Unit) {
     val grid = Grid.current
-    val scroll = rememberLazyListState()
     val focus = LocalFocusManager.current
     val browser = LocalUriHandler.current
     val dim = LocalContentColor.current.copy(alpha = .62f)
@@ -40,7 +39,13 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val export = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         downloads.export(if (it.resultCode == Activity.RESULT_OK) it.data?.data else null)
     }
-    val offline = downloads.completed + lib.local
+    val offline = remember(downloads.completed, lib.local) { downloads.completed + lib.local }
+    val term = if (page == 4) dir.query.trim() else ""
+    val results = remember(term, offline) {
+        if (term.isBlank()) emptyList() else offline.filter {
+            it.title.contains(term, true) || it.artist.contains(term, true)
+        }
+    }
     val history = lib.history
     val charts = dir.charts.songs
     val wrapperReady = WrapperLiteRuntime.ready
@@ -49,10 +54,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     fun play(list: List<Song>, i: Int) {
         if (list[i].canPlay()) pick(list, i) else open(list[i])
     }
-    LaunchedEffect(scroll) {
-        snapshotFlow { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 100 }
-            .collect { compact(it) }
-    }
+    var confirmHistory by remember { mutableStateOf(false) }
+    if (confirmHistory) ClearHistoryDialog(lib) { confirmHistory = false }
     LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(
         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).imePadding(), state = scroll,
         contentPadding = PaddingValues(bottom = grid.reserve + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
@@ -72,8 +75,12 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                         }
                     }
                 }
-                Action(if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                if (!grid.iconOnly) Action(if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                     "切换外观", 22, rose, theme)
+                Action(Icons.Rounded.Settings, "打开设置", 23, rose) {
+                    focus.clearFocus()
+                    showSettings()
+                }
             }
         }
         if (page == 3) {
@@ -120,7 +127,15 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 singleLine = true, placeholder = { Text("歌曲、艺人或 Apple Music 链接", maxLines = 1) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit() }),
-                trailingIcon = { Action(Icons.Rounded.Search, "执行搜索", click = submit) })
+                trailingIcon = {
+                    Row {
+                        if (dir.query.isNotEmpty()) Action(Icons.Rounded.Cancel, "清空搜索", 20, dim) {
+                            dir.query = ""
+                            dir.search()
+                        }
+                        Action(Icons.Rounded.Search, "执行搜索", click = submit)
+                    }
+                })
             ResultStatus(dir.matches, submit)
         }
         if (page == 2) {
@@ -139,7 +154,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     FilledTonalButton({ importer.launch(arrayOf("audio/*")) }, enabled = !lib.importing) {
                         Text(if (lib.importing) "正在导入…" else "导入音乐")
                     }
-                    if (history.isNotEmpty()) TextButton(lib::clearHistory) { Text("清空最近播放") }
+                    if (history.isNotEmpty()) TextButton({ confirmHistory = true }) { Text("清空最近播放") }
                 }
                 lib.error?.let { TextButton(lib::clearError) { Text(it) } }
                 Heading("本地音乐")
@@ -178,17 +193,13 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             2 -> {
                 tracks(offline, true)
                 item { Heading("喜爱的歌曲") }
-                if (lib.favorites.isEmpty()) item { Text("点亮播放页的爱心即可收藏", Modifier.padding(grid.margin), color = dim) }
+                if (lib.favorites.isEmpty()) item { Text("点亮播放页的星标即可收藏", Modifier.padding(grid.margin), color = dim) }
                 tracks(lib.favorites)
             }
             4 -> {
-                val term = dir.query.trim()
-                if (term.isNotEmpty()) {
-                    val local = offline.filter { it.title.contains(term, true) || it.artist.contains(term, true) }
-                    if (local.isNotEmpty()) {
-                        item { Heading("本地音乐") }
-                        tracks(local)
-                    }
+                if (results.isNotEmpty()) {
+                    item { Heading("本地音乐") }
+                    tracks(results)
                 }
                 if (dir.matches.songs.isNotEmpty()) item { Heading("Apple Music") }
                 tracks(dir.matches.songs)

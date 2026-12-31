@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import dev.amdl.wrapper.lite.WrapperLiteRuntime
 
-private fun bytesLabel(bytes: Long): String = when {
+internal fun bytesLabel(bytes: Long): String = when {
     bytes >= 1073741824 -> String.format(Locale.ROOT, "%.1f GiB", bytes / 1073741824.0)
     bytes >= 1048576 -> String.format(Locale.ROOT, "%.1f MiB", bytes / 1048576.0)
     else -> "${(bytes + 1023) / 1024} KiB"
@@ -200,7 +200,7 @@ private fun DownloadGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun ParallelMenu(queue: DownloadQueue) {
+internal fun ParallelMenu(queue: DownloadQueue) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton({ open = true }) {

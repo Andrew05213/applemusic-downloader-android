@@ -21,7 +21,7 @@
 | 版本 | 适用场景 | 获取方式 |
 | --- | --- | --- |
 | 开发预览版 | 浏览、试听、导入本地音乐和管理音频文件 | 见 [Android 客户端文档](android/README.md) |
-| 离线测试版 | 验证下载队列、音频转换、文件导出和后台播放 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml) 中的 `offline-fixture` |
+| 离线测试版 | 体验设置、下载队列、音频转换、文件导出和后台播放 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml) 中的 `offline-fixture` |
 
 离线测试包中的 `app.apk` 是测试应用，`tests.apk` 是自动化测试组件，`SHA256SUMS` 用于核对文件。测试包使用独立包名，不包含 Apple 专有库。无需登录即可体验本地播放。
 
@@ -73,7 +73,7 @@
 - **分享链接**　在下载页粘贴 Apple Music 单曲或专辑链接，点「查看曲目」进入公开目录浏览和试听。下载队列只接受音频直链。
 - **音质与存储**　设置变更适用于新完成的直链任务和手动导出。应用内保留原件和最近一次成功转换的版本，删除曲目不会删除已导出的副本。卸载前请先导出需要保留的音乐。[查看格式和模板字段](android/README.md#下载偏好)
 - **后台播放**　支持通知栏、锁屏和耳机按键控制。耳机或蓝牙音频设备断开时，播放器会按系统的音频输出变化提醒暂停。
-- **外观**　点击右上角的月亮或太阳切换深浅色模式，应用会记住选择。
+- **设置与状态**　点右上角齿轮，管理账号、浏览地区、下载偏好和封面缓存。外观可跟随系统，也可指定浅色或深色。支持调整底栏收起行为、歌词字号、行距和模糊效果。在「关于」中可手动检查正式版更新。[查看设置说明](android/README.md#设置与状态)
 
 ## 参与开发
 
@@ -85,7 +85,7 @@ python3 fetch-auth.py
 gradle -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 ```
 
-[下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)覆盖账号状态、下载规则、文件名模板和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
+[设置、下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[账号回归](.github/workflows/android-account.yml)覆盖设置迁移、版本检查、账号状态、下载规则、文件名模板和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
 
 欢迎通过 [GitHub Issues](https://github.com/Andrew05213/applemusic-downloader-android/issues) 反馈问题，加入交流 QQ 群（**1131277036**）讨论，或提交 Pull Request。反馈时请附应用版本、机型、Android 版本和复现步骤。请勿上传密码、验证码、令牌、会话文件或私人音乐。
 

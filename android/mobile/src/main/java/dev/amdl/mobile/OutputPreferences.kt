@@ -90,6 +90,12 @@ internal fun OutputPreferences(exports: AudioExports) {
                 }
                 Text("适用于新完成的直链任务和手动导出。保留原文件，选择文件夹后自动另存副本。",
                     style = MaterialTheme.typography.bodySmall)
+                TextButton({
+                    quality = AudioQuality.SOURCE
+                    pattern = DEFAULT_PATTERN
+                    tree = null
+                    error = ""
+                }, enabled = !saving) { Text("恢复默认") }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         },

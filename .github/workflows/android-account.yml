@@ -1,7 +1,7 @@
 name: Android account checks
 on:
   push:
-    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads]
+    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads, codex/android-m7-settings]
   pull_request:
     paths:
       - 'android/mobile/**'
@@ -38,10 +38,11 @@ jobs:
         run: |
           python3 fetch-auth.py
           cmp mobile/build/wrapper-auth/LICENSE mobile/src/main/assets/wrapper-LICENSE.txt
-      - name: Run JVM account and direct download tests
+      - name: Run JVM settings, account and download tests
         run: |
           gradle --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :mobile:testDebugUnitTest \
             --tests 'dev.amdl.wrapper.lite.LiteAccountModelTest' \
+            --tests 'dev.amdl.mobile.SettingsTest' \
             --tests 'dev.amdl.mobile.DownloadTest' \
             --tests 'dev.amdl.mobile.CloudLibraryTest' \
             --tests 'dev.amdl.mobile.DeveloperTokenServiceTest'
@@ -51,7 +52,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
           folder = Path("mobile/build/test-results/testDebugUnitTest")
-          for suite in ("mobile.DownloadTest", "wrapper.lite.LiteAccountModelTest", "mobile.CloudLibraryTest", "mobile.DeveloperTokenServiceTest"):
+          for suite in ("mobile.SettingsTest", "mobile.DownloadTest", "wrapper.lite.LiteAccountModelTest", "mobile.CloudLibraryTest", "mobile.DeveloperTokenServiceTest"):
               report = ElementTree.parse(folder / f"TEST-dev.amdl.{suite}.xml").getroot()
               counts = {name: int(report.attrib[name]) for name in ("tests", "skipped", "errors", "failures")}
               print(suite, counts)

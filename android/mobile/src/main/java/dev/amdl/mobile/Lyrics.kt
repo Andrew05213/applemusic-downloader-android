@@ -199,8 +199,9 @@ private fun SyncedLyrics(lines: List<Lyric>, position: Float, seek: (Float) -> U
     val current = cursor.value
     val first = (line - 5).coerceAtLeast(0)
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val font = (maxWidth.value / 12f).coerceIn(21f, 32f).sp
-        val gap = (maxHeight / 20).coerceIn(10.dp, 24.dp)
+        val style = LocalAppearance.current
+        val font = (maxWidth.value / 12f).coerceIn(21f, 32f).sp * style.lyricSize.scale
+        val gap = (maxHeight / 20).coerceIn(10.dp, 24.dp) * if (style.looseLines) 1.6f else 1f
         Layout(content = {
             for (i in first..minOf(line + 5, lines.lastIndex)) key(i) {
                 val distance = abs(current - i)
@@ -218,7 +219,7 @@ private fun SyncedLyrics(lines: List<Lyric>, position: Float, seek: (Float) -> U
                     scaleX = .93f + .07f * focus
                     scaleY = scaleX
                     transformOrigin = TransformOrigin(0f, .5f)
-                }.blur((distance - 1).coerceIn(0f, 2f).dp)
+                }.blur(if (style.lyricBlur) (distance - 1).coerceIn(0f, 2f).dp else 0.dp)
                     .clickable { seek(row.ms / 1000f) },
                     color = Color.White.copy(.67f), fontSize = font,
                     lineHeight = font * 1.25f, fontWeight = FontWeight.Bold)

@@ -20,6 +20,9 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.launch
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
@@ -67,6 +70,7 @@ class MusicActivity : ComponentActivity() {
         bound = bindService(intent, connection, BIND_AUTO_CREATE)
         bindFailed = !bound
     }
+    private val settings by viewModels<AppSettings>()
     val directory by viewModels<Directory>()
     val downloads by viewModels<Downloads>()
     private val account by viewModels<LiteAccountModel>()
@@ -88,9 +92,7 @@ class MusicActivity : ComponentActivity() {
             }
             val playback = service.playback
             val library = service.library
-            val systemDark = isSystemInDarkTheme()
-            val prefs = remember { getSharedPreferences("appearance", MODE_PRIVATE) }
-            var dark by remember { mutableStateOf(prefs.getBoolean("dark", systemDark)) }
+            val dark = settings.appearance.theme.dark(isSystemInDarkTheme())
             var expanded by rememberSaveable { mutableStateOf(false) }
             val open = expanded && playback.current != null
             SideEffect {
@@ -103,12 +105,9 @@ class MusicActivity : ComponentActivity() {
                 background = Color(0xfffafafa))) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val grid = Rhythm(maxWidth, maxHeight, LocalDensity.current.fontScale)
-                    CompositionLocalProvider(Grid provides grid,
+                    CompositionLocalProvider(Grid provides grid, LocalAppearance provides settings.appearance,
                         LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-                        Music(directory, library, downloads, playback, account, dark, {
-                            dark = !dark
-                            prefs.edit().putBoolean("dark", dark).apply()
-                        }, open) { expanded = it }
+                        Music(directory, library, downloads, playback, account, settings, dark, open) { expanded = it }
                     }
                 }
             }
@@ -125,28 +124,48 @@ class MusicActivity : ComponentActivity() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Playback, account: AccountController,
-                  dark: Boolean, theme: () -> Unit, open: Boolean, expand: (Boolean) -> Unit) {
+                  settings: AppSettings, dark: Boolean, open: Boolean, expand: (Boolean) -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     var accountOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val holder = rememberSaveableStateHolder()
+    val lists = pages.map { rememberLazyListState() }
+    val scope = rememberCoroutineScope()
+    fun navigate(target: Int) {
+        if (target == page) scope.launch { lists[target].animateScrollToItem(0) }
+        page = target
+    }
     if (accountOpen) {
         AccountPage(account) { accountOpen = false }
         return
     }
-    var compact by remember { mutableStateOf(false) }
+    if (settingsOpen) {
+        holder.SaveableStateProvider("settings") {
+            SettingsPage(settings, dir, downloads.direct, account, lib, dark,
+                close = { settingsOpen = false }, showAccount = { accountOpen = true },
+                showDownloads = { settingsOpen = false; navigate(3) })
+        }
+        return
+    }
+    val scroll = lists[page]
+    val compact by remember(scroll) {
+        derivedStateOf { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 100 }
+    }
     val song = audio.current
     BackHandler(open || page != 0) { if (open) expand(false) else page = 0 }
     val background = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxSize().background(background)) {
         if (page == 3) Box(Modifier.fillMaxWidth().height(360.dp).background(
             Brush.verticalGradient(listOf(rose.copy(if (dark) .16f else .09f), Color.Transparent))))
-        key(page) {
-            Browse(page, dir, lib, downloads, audio, theme, dark, { compact = it }, { page = it },
-                { accountOpen = true }) { items, index ->
+        holder.SaveableStateProvider(page) {
+            Browse(page, dir, lib, downloads, audio, {
+                settings.change(settings.appearance.copy(theme = if (dark) ThemeMode.LIGHT else ThemeMode.DARK))
+            }, dark, scroll, ::navigate, { accountOpen = true }, { settingsOpen = true }) { items, index ->
                 audio.play(items, index)
                 if (audio.current?.id == items.getOrNull(index)?.id) expand(true)
             }
         }
-        if (!WindowInsets.isImeVisible) Dock(dark, page, compact, song, audio.running, { page = it },
+        if (!WindowInsets.isImeVisible) Dock(dark, page, compact && settings.appearance.compactDock, song, audio.running, ::navigate,
             { expand(true) }, audio::toggle, { audio.select(audio.index + 1) })
         AnimatedVisibility(open && song != null,
             enter = fadeIn(tween(300)) + slideInVertically(tween(440, easing = LinearOutSlowInEasing)) { it / 4 },

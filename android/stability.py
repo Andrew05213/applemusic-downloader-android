@@ -1,4 +1,4 @@
-"""M6 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""M7 offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -282,6 +282,57 @@ def check_playback():
     passed("Cold restart retains local history and does not restore the cleared account")
 
 
+def check_settings():
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("settings-home", "打开设置", "最近播放"), "打开设置")
+    settings = screen("settings", "设置与状态", "跟随系统", "下载偏好", "浏览地区")
+    tap(settings, "Apple Music 账号")
+    screen("settings-account", "暂时无法登录", "返回")
+    shell("input", "keyevent", "4")
+    tap(screen("settings-return", "设置与状态", "外观"), "外观")
+    tap(screen("theme-menu", "浅色", "深色"), "深色")
+    tap(screen("settings-dark", "深色", "浏览地区"), "浏览地区")
+    tap(screen("settings-regions", "日本", "美国"), "日本")
+    tap(screen("settings-japan", "日本", "并行下载数"), "并行下载数")
+    tap(screen("settings-parallel", "2 路"), "2 路")
+    tap(screen("settings-parallel-changed", "并行 2", "下载偏好"), "下载偏好")
+    tap(screen("settings-output", "保存设置", "取消"), "取消")
+    passed("Settings return from account, change theme and region, and open download preferences")
+    screen("settings-dismissed", "滚动时收起底栏", absent=("保存设置",))
+    shell("input", "swipe", "350", "1120", "350", "320", "380")
+    tap(screen("settings-lyrics", "歌词字号", "宽松行距", "模糊远处歌词"), "歌词字号")
+    tap(screen("size-menu", "大号", "小号"), "大号")
+    tap(screen("settings-large", "大号", "宽松行距"), "宽松行距")
+    tap(screen("settings-spacing", "清空最近播放"), "清空最近播放")
+    tap(screen("settings-confirm", "确认清空", "取消"), "取消")
+    tap(screen("settings-cancel", "清空最近播放", "关于", absent=("确认清空",)), "关于")
+    tap(screen("about", "检查更新", "查看发布页", "反馈问题"), "检查更新")
+    screen("update-offline", "无法连接 GitHub，请检查网络")
+    passed("Lyric controls, history cancellation and offline release check")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("settings-restart", "打开设置", "日本", "最近播放"), "打开设置")
+    tap(screen("settings-retained", "深色", "日本", "并行 2", "已下载 1 首"), "已下载 1 首")
+    tap(screen("shared-parallel", "加入队列", "并行 2", "打开设置"), "打开设置")
+    try:
+        shell("wm", "size", "1920x1280")
+        time.sleep(2)
+        tap(screen("settings-wide", "设置与状态", "关于", "并行 2"), "关于")
+        screen("about-wide", "检查更新", "查看发布页")
+        shell("input", "keyevent", "4")
+        screen("settings-wide-back", "设置与状态", "关闭设置")
+    finally:
+        shell("wm", "size", "720x1560")
+        time.sleep(1)
+    shell("input", "swipe", "350", "1120", "350", "320", "380")
+    tap(screen("lyrics-retained", "大号", "清空最近播放"), "清空最近播放")
+    tap(screen("history-confirm", "确认清空"), "确认清空")
+    tap(screen("history-cleared", "关闭设置", absent=("清空最近播放",)), "关闭设置")
+    screen("settings-closed", "下载任务", "并行 2", "已下载 1 首")
+    passed("Cold restart retains settings, download controls share state, wide layout navigates back and history clearing preserves downloads")
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or shell("getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Requires a disposable GitHub-hosted emulator")
@@ -290,7 +341,7 @@ def main():
     if api != os.environ["API"] or abi != "x86_64":
         raise SystemExit(f"Unexpected emulator: API {api} {abi}")
     OUT.mkdir(exist_ok=True)
-    REPORT.write_text(f"## M6 offline emulator · API {api} · {abi}\n\n")
+    REPORT.write_text(f"## M7 offline emulator · API {api} · {abi}\n\n")
     try:
         install_and_test_audio()
         check_downloads()
@@ -300,6 +351,7 @@ def main():
         passed("Cold launch reaches the home screen")
         check_account(home)
         check_playback()
+        check_settings()
         events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
         if APP in events:
             raise RuntimeError("App crash or ANR in Android event log")
