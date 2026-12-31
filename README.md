@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载与安装">下载与安装</a> · <a href="#设置与状态">设置与状态</a> · <a href="#下载与导出">下载与导出</a> · <a href="#本地播放与系统控制">本地播放</a> · <a href="#功能">功能</a> · <a href="android/README.md">开发文档</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-native">Windows 版</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues">问题反馈</a>
+  <a href="#下载与安装">下载与安装</a> · <a href="#动态封面与导出规则">动态封面与导出规则</a> · <a href="#设置与状态">设置与状态</a> · <a href="#下载与导出">下载与导出</a> · <a href="#本地播放与系统控制">本地播放</a> · <a href="#功能">功能</a> · <a href="android/README.md">开发文档</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-native">Windows 版</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues">问题反馈</a>
 </p>
 
 ## 下载与安装
@@ -21,19 +21,41 @@
 | 版本 | 适用场景 | 获取方式 |
 | --- | --- | --- |
 | 开发预览版 | 浏览、试听、导入本地音乐和管理音频文件 | 见 [Android 客户端文档](android/README.md) |
-| 离线测试版 | 体验设置、下载队列、音频转换、文件导出和后台播放 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml) 中的 `offline-fixture` |
+| 离线测试版 | 体验本地动态封面、音频转换、文件夹模板、重名处理和后台播放 | [GitHub Actions](https://github.com/Andrew05213/applemusic-downloader-android/actions/workflows/android-stability.yml) 中的 `offline-fixture` |
 
 Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测试应用，`tests.apk` 是自动化测试组件，`SHA256SUMS` 用于核对文件。测试包使用独立包名，不包含 Apple 专有库。无需登录即可体验本地播放。
 
 ## 界面与快速上手
 
-以下截图展示 M7 界面，来自 [Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52890750846)，使用离线测试版和合成音频。点击图片可查看原图。
+以下截图来自 [M8 的 Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52913537400)，使用离线测试版、合成音频和本地测试视频。点击图片可查看原图。
+
+### 动态封面与导出规则
+
+<p align="center">
+  <a href="docs/screenshots/motion-playing.png"><img src="docs/screenshots/motion-playing.png" width="24%" alt="播放页显示动态封面，右上角可单独暂停视频"></a>
+  <a href="docs/screenshots/motion-menu.png"><img src="docs/screenshots/motion-menu.png" width="24%" alt="动态封面菜单，可选择本地 MP4 或移除已导入的封面"></a>
+  <a href="docs/screenshots/folder-preview.png"><img src="docs/screenshots/folder-preview.png" width="24%" alt="文件夹名称模板使用艺人字段，下方预览子文件夹和文件名"></a>
+  <a href="docs/screenshots/conflicts.png"><img src="docs/screenshots/conflicts.png" width="24%" alt="已有文件菜单中的自动编号、跳过、覆盖和报告冲突四种策略"></a>
+</p>
+
+**为歌曲设置动态封面**　点播放页星标旁的动态封面按钮，选择本地 MP4（最长 60 秒、最大 24 MiB）。视频静音循环，点右上角的圆形按钮可单独暂停或恢复，音乐继续播放。在「设置 → 外观与交互」中可关闭自动播放。离线测试版仅支持本地视频。[查看在线封面条件](android/README.md#动态封面)
+
+**按专辑整理导出文件**　在「下载偏好 → 音质与保存」中选择并授权保存目录，再进入「文件夹与重名」。例如，文件夹模板填 `{artist} - {album}`，文件名模板填 `{tracknum:02d}. {title}`，选择 FLAC 后可得到 `示例艺人 - 夏日来信/03. 夏至.flac`。文件夹模板留空时，文件直接放在所选目录。
+
+| 遇到同名文件 | 导出结果 |
+| --- | --- |
+| 自动编号（默认） | 保留两份，新文件名追加 ` (2)`、` (3)` 等序号 |
+| 跳过 | 保留原文件，在「已下载」中标记为已跳过 |
+| 覆盖 | 写入并校验临时文件后替换同名音频。目录不支持安全替换时停止导出 |
+| 报告冲突 | 保留原文件并显示冲突提示，可调整设置后重新导出 |
+
+文件夹模板与重名策略只作用于导出到已授权目录的副本。修改设置不会移动以往导出的文件。[查看可用字段和覆盖失败后的恢复方法](android/README.md#文件夹与重名)
 
 ### 设置与状态
 
 <p align="center">
   <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="24%" alt="浅色设置页，分组显示账号、浏览地区、下载与外观选项"></a>
-  <a href="docs/screenshots/settings-dark.png"><img src="docs/screenshots/settings-dark.png" width="24%" alt="深色设置页，可切换外观和底栏滚动行为"></a>
+  <a href="docs/screenshots/settings-dark.png"><img src="docs/screenshots/settings-dark.png" width="24%" alt="深色设置页，可切换外观、动态封面自动播放和底栏滚动行为"></a>
   <a href="docs/screenshots/lyrics-settings.png"><img src="docs/screenshots/lyrics-settings.png" width="24%" alt="大号歌词、宽松行距与模糊效果预览，下方显示封面缓存用量和上限"></a>
   <a href="docs/screenshots/about.png"><img src="docs/screenshots/about.png" width="24%" alt="关于页显示应用版本、检查更新、反馈问题和导出诊断入口"></a>
 </p>
@@ -63,8 +85,8 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 </p>
 
 1. 从「设置」或「下载」打开「下载偏好」。默认保留原格式，也可选择 ALAC、FLAC、MP3 320 kbps 或 AAC-LC 256 kbps。ALAC 和 FLAC 需要受支持的 16 或 24 位无损音源。
-2. 点击字段组合文件名。比如选用 FLAC，模板 `{tracknum:02d}. {artist} - {title}` 会生成类似 `03. 示例艺人 - 夏至.flac` 的文件名。扩展名自动添加。点「恢复默认」可重置当前草稿，保存后生效。
-3. 点「选择文件夹」，在系统选择器中授权，再点「保存设置」。新完成的直链任务会自动另存到该目录，同名文件默认追加序号。在「文件夹与重名」中可改为跳过、覆盖或报告冲突，也可按 `{artist} - {album}` 新建一层子文件夹。[查看模板与覆盖规则](android/README.md#文件夹与重名)未选目录时，文件保留在应用内，可在「已下载」中点「导出文件」选择位置。
+2. 点字段按钮组合文件名，或直接输入模板。扩展名自动添加。点「恢复默认」会重置当前草稿，保存后生效。
+3. 点「选择文件夹」，在系统选择器中授权，按需调整[文件夹与重名规则](#动态封面与导出规则)，再点「保存设置」。新完成的直链任务会自动另存到该目录。未选目录时，文件保留在应用内，可在「已下载」中点「导出文件」选择位置。
 4. 回到「下载」，粘贴有权保存的 HTTPS 音频直链，每行一条，点「加入队列」。右上角的「并行」可选 1–8 路，默认 3 路。图中的 HTTP 404 是模拟失败示例，遇到失效链接可移除任务后添加新链接。
 
 ### 本地播放与系统控制
@@ -78,8 +100,7 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 
 1. 打开「资料库 → 导入音乐」，用系统文件选择器选取音频。点一首歌进入播放页，拖动进度条定位，点星标收藏，点「播放队列」切歌。
 2. 点「歌词 → 选择 LRC 歌词」，选取 UTF-8 编码的 LRC 文件。普通歌词按行同步，带字词时间戳的歌词会逐字高亮。宽屏横向布局中，播放控件与歌词并排显示。
-3. 点星标旁的动态封面按钮，可选择本地 MP4（最长 60 秒、最大 24 MiB）。视频静音循环，点播放页顶部的圆形按钮可单独暂停。自动播放开关在「设置 → 外观与交互」中。[查看在线封面条件](android/README.md#动态封面)
-4. 返回桌面或锁屏后，音乐会继续播放。可在通知栏、锁屏或耳机上暂停、继续和切歌。点击媒体卡片返回应用，点底栏封面展开播放页。
+3. 返回桌面或锁屏后，音乐会继续播放。可在通知栏、锁屏或耳机上暂停、继续和切歌。点击媒体卡片返回应用，点底栏封面展开播放页。
 
 <details>
 <summary>查看横屏双栏播放器</summary>
@@ -110,7 +131,7 @@ python3 fetch-auth.py
 gradle -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 ```
 
-[设置、下载与播放验收](.github/workflows/android-stability.yml)使用 Android 14 和 15 的 x86_64 模拟器与合成音频。[设置与账号回归](.github/workflows/android-account.yml)覆盖设置迁移、版本检查、账号状态、下载规则、文件名模板和依赖校验。实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
+[模拟器验收](.github/workflows/android-stability.yml)在 Android 14 和 15 上比较动态封面播放、暂停和恢复时的画面，检查文件夹创建、重名处理、写入不完整时的保护，以及通知栏和锁屏控制。[单元测试](.github/workflows/android-account.yml)覆盖模板校验、封面来源、设置迁移、账号状态和下载规则。在线动态封面、实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
 
 欢迎通过 [GitHub Issues](https://github.com/Andrew05213/applemusic-downloader-android/issues) 反馈问题，加入交流 QQ 群（**1131277036**）讨论，或提交 Pull Request。反馈时请附应用版本、机型、Android 版本和复现步骤。请勿上传密码、验证码、令牌、会话文件或私人音乐。
 
