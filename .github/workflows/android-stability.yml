@@ -95,6 +95,11 @@ jobs:
           sdkmanager 'emulator' "$image"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n stability -k "$image" -p "$ANDROID_AVD_HOME/stability.avd"
+          if [[ "$PROFILE" == compat ]]; then
+            config="$ANDROID_AVD_HOME/stability.avd/config.ini"
+            sed -i -E '/^hw\.lcd\.(width|height|density)\s*=/d' "$config"
+            printf '\nhw.lcd.width=720\nhw.lcd.height=1280\nhw.lcd.density=340\n' >> "$config"
+          fi
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx stability
           df -h "$HOME"
           test "$(df -Pm "$ANDROID_AVD_HOME" | awk 'NR==2 {print $4}')" -ge 9216

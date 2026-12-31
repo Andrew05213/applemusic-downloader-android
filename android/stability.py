@@ -124,23 +124,40 @@ def check_compatibility():
             report.write(f"  - {metric}\n")
 
 
+def prepare_oreo():
+    # Oreo can restore Wi-Fi and the default display during first-boot setup.
+    # Boot with radios disabled and verify the actual network in the app.
+    for key, value in (("wifi_on", "0"), ("mobile_data", "0"), ("airplane_mode_on", "1")):
+        shell("settings", "put", "global", key, value)
+    adb("reboot")
+    time.sleep(6)
+    adb("wait-for-device", timeout=120)
+    deadline = time.monotonic() + 150
+    while time.monotonic() < deadline:
+        if shell("getprop", "sys.boot_completed", check=False) == "1":
+            return
+        time.sleep(2)
+    raise RuntimeError("Oreo did not finish booting")
+
+
 def compatibility_smoke():
+    if os.environ["API"] == "26":
+        prepare_oreo()
+    else:
+        shell("cmd", "connectivity", "airplane-mode", "enable")
+        shell("svc", "wifi", "disable")
+        shell("svc", "data", "disable")
+    if shell("settings", "get", "global", "airplane_mode_on") != "1":
+        raise RuntimeError("Offline mode required")
     shell("settings", "put", "system", "screen_off_timeout", "600000")
     shell("settings", "put", "system", "font_scale", "1.35")
     shell("wm", "size", "720x1280")
     shell("wm", "density", "340")
     shell("input", "keyevent", "82")
     shell("wm", "dismiss-keyguard", check=False)
-    if os.environ["API"] == "26":
-        # Oreo's svc shell process can exit with 137. Verify offline state independently.
-        shell("settings", "put", "global", "airplane_mode_on", "1")
-        shell("am", "broadcast", "-a", "android.intent.action.AIRPLANE_MODE", "--ez", "state", "true", check=False)
-    else:
-        shell("cmd", "connectivity", "airplane-mode", "enable")
-    shell("svc", "wifi", "disable", check=False)
-    shell("svc", "data", "disable", check=False)
-    if shell("settings", "get", "global", "airplane_mode_on") != "1":
-        raise RuntimeError("Offline mode required")
+    print(shell("wm", "size"), shell("wm", "density"), "wifi_on=", shell("settings", "get", "global", "wifi_on"))
+    if shell("settings", "get", "system", "font_scale") != "1.35":
+        raise RuntimeError("Expected 135% system font size")
     for apk in ("app", "tests"):
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
     check_compatibility()
@@ -148,6 +165,9 @@ def compatibility_smoke():
     launch()
     tap(screen("compact-home", "打开设置"), "打开设置")
     labels = screen("compact-settings", "设置与状态", "设备自检")
+    png = (OUT / "compact-settings.png").read_bytes()
+    if (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")) != (720, 1280):
+        raise RuntimeError("Unexpected portrait dimensions")
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", labels["设置与状态"]))
     if y2 - y1 > 110 or x2 - x1 < 255:
         raise RuntimeError(f"Unexpected compact heading bounds: {labels['设置与状态']}")
@@ -677,6 +697,8 @@ def main():
     except Exception:
         try:
             capture("failure")
+            crashes = shell("logcat", "-d", "-b", "crash", "-t", "80", check=False)
+            (OUT / "crash.txt").write_text(crashes)
         except (subprocess.SubprocessError, RuntimeError):
             print("The emulator did not return a failure screenshot")
         raise
