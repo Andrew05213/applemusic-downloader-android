@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载与安装">下载与安装</a> · <a href="#后台下载与文件管理">后台下载与文件管理</a> · <a href="#设备自检与真机手测">设备自检</a> · <a href="#批量下载与队列管理">批量下载</a> · <a href="#动态封面与导出规则">动态封面与导出规则</a> · <a href="#设置与状态">设置与状态</a> · <a href="#下载与导出">下载与导出</a> · <a href="#本地播放与系统控制">本地播放</a> · <a href="#功能">功能</a> · <a href="android/README.md">开发文档</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-native">Windows 版</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues">问题反馈</a>
+  <a href="#下载与安装">下载与安装</a> · <a href="#设备自检与真机手测">设备自检</a> · <a href="#后台下载与文件管理">后台下载与文件管理</a> · <a href="#批量下载与队列管理">批量下载</a> · <a href="#动态封面与导出规则">动态封面与导出规则</a> · <a href="#设置与状态">设置与状态</a> · <a href="#下载与导出">下载与导出</a> · <a href="#本地播放与系统控制">本地播放</a> · <a href="#功能">功能</a> · <a href="android/README.md">开发文档</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-native">Windows 版</a> · <a href="https://github.com/Andrew05213/applemusic-downloader-android/issues">问题反馈</a>
 </p>
 
 ## 下载与安装
@@ -27,7 +27,28 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 
 ## 界面与快速上手
 
-以下截图来自 [M18 的 Android 15 模拟器验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/52988105740)，使用离线测试版、合成音频和本地测试视频。点击图片可查看原图。
+以下截图来自 [M19 离线验收](https://github.com/Andrew05213/applemusic-downloader-android/actions/runs/53005909396)，使用 Android 15 模拟器、合成音频和本地测试视频。小屏示例另含 Android 8.0 截图。点击图片可查看原图。
+
+### 设备自检与真机手测
+
+<p align="center">
+  <a href="docs/screenshots/device-checks.png"><img src="docs/screenshots/device-checks.png" width="24%" alt="设备自检显示系统架构、内存页大小、应用堆上限和文件授权"></a>
+  <a href="docs/screenshots/device-storage.png"><img src="docs/screenshots/device-storage.png" width="24%" alt="自检页的后台活动、下载通知、音频索引统计和导出诊断入口"></a>
+  <a href="docs/screenshots/device-manual.png"><img src="docs/screenshots/device-manual.png" width="24%" alt="真机手测清单中的本地音频、锁屏、耳机和文件导出均为未测"></a>
+  <a href="docs/screenshots/device-report.png"><img src="docs/screenshots/device-report.png" width="24%" alt="诊断预览显示设备状态、队列统计和模拟的手测异常，可另存为文本"></a>
+</p>
+
+点右上角齿轮，进入「设置与状态 → 设备自检」。小屏或大字号下，点标题右侧的清单图标。顶部会显示系统架构、内存页大小和应用堆上限。
+
+- **收不到下载通知**　点「下载通知」检查应用权限和下载通知渠道。首次开始下载时才会创建渠道。若切到后台后下载中断，点「后台活动」查看系统限制。
+- **打开资料库较慢**　「音频索引」显示上次扫描复用了多少首、重新检查了多少首、跳过了多少首，以及扫描耗时。首次扫描需要读取文件，之后只重读新增、变化或索引失效的条目。
+
+- **账号与订阅**　首次打开显示「尚未检查账号」。点「Apple Music 账号」查看本机组件和登录状态。即使有本机记录，也可能尚未登录。订阅状态单独显示，离线测试版不提供真实账号登录。[查看清除本机记录前的确认界面](docs/screenshots/account-clear-confirm.png)
+- **下载与文件**　自检会在应用目录写入、回读并删除一个临时文件。导出目录和 M3U 音源库只检查已保存的授权。如果文件已移动或权限失效，请回到「下载」重新选择。
+- **真机手测**　在手机上实际测试播放、锁屏、耳机按键、导出和重启恢复，再逐项标记「通过」或「异常」。结果保存在本机，更新安装包后需重新记录。
+- **导出诊断**　点自检页底部的「导出诊断」，预览后选择「另存为文本」。报告包含账号状态和手测结果，不含账号标识、链接、路径或令牌，也不会自动上传。[查看完整检查项](android/README.md#设备自检与真机手测)
+
+图中「本地音频 异常」由测试脚本写入，用于验证手测记录能否在重启后保留并随报告导出。
 
 ### 后台下载与文件管理
 
@@ -39,29 +60,11 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 </p>
 
 1. **添加音乐**　在「下载」粘贴有权保存的 HTTPS 音频直链，点「加入队列」。也可以先[关联 M3U 音源库](#批量下载与队列管理)，再点搜索结果中歌曲旁的「从音源库下载」。匹配的歌曲按目录 ID 和音源链接去重。
-2. **切到后台**　打开右上角的「并行」菜单，设置并行数或「仅 Wi-Fi」。Android 13 及以上可点「允许下载通知」，随后在通知栏暂停、继续或取消任务。断网后队列会等待网络恢复。服务器支持分段读取且文件版本一致时可以续传。
+2. **切到后台**　打开右上角的「并行」菜单，设置并行数或「仅 Wi-Fi」。Android 13 及以上可点「允许下载通知」，随后在通知栏暂停、继续或取消任务。断网后队列会等待网络恢复。如果系统拒绝注册网络监听，应用会在有待处理任务时定期复查。启用「仅 Wi-Fi」后，无法确认网络类型时会继续等待。服务器支持分段读取且文件版本一致时可以续传。
 3. **整理标签**　在已下载曲目下点「标签与封面」，可手动编辑、重新匹配目录、保存高清封面或附加已绑定的歌词。保存后重新转换，标签会写入转换副本。选择原格式导出时保留原件内容。
 4. **查找和分享**　点「并行」旁的历史图标，按批次、专辑或艺人查找文件。点分享按钮发送只读副本。Android 10 及以上还可将副本添加到系统音乐库的 `Music/AMDL` 目录。清空历史会保留音乐文件。
 
 截图中的 HTTP 404 是验收脚本模拟的失效链接。下载历史页展示的是尚无完成记录时的界面。[查看后台限制和文件管理说明](android/README.md#下载播放与文件管理)
-
-### 设备自检与真机手测
-
-<p align="center">
-  <a href="docs/screenshots/device-checks.png"><img src="docs/screenshots/device-checks.png" width="24%" alt="设备自检页显示系统架构、账号状态、网络和文件授权"></a>
-  <a href="docs/screenshots/account-clear-confirm.png"><img src="docs/screenshots/account-clear-confirm.png" width="24%" alt="账号未登录时，清除本机记录前需要确认，已下载音乐和队列会保留"></a>
-  <a href="docs/screenshots/device-manual.png"><img src="docs/screenshots/device-manual.png" width="24%" alt="真机手测清单中的本地音频、锁屏、耳机和文件导出均为未测"></a>
-  <a href="docs/screenshots/device-report.png"><img src="docs/screenshots/device-report.png" width="24%" alt="诊断预览显示设备状态、队列统计和模拟的手测异常，可另存为文本"></a>
-</p>
-
-点右上角的齿轮，进入「设置与状态 → 设备自检」。遇到登录、下载或导出问题时，可以先看下面几项。
-
-- **账号与订阅**　首次打开显示「尚未检查账号」。点「Apple Music 账号」查看本机组件和登录状态。即使有本机记录，也可能尚未登录。订阅状态单独显示，离线测试版不提供真实账号登录。
-- **下载与文件**　自检会在应用目录写入、回读并删除一个临时文件。导出目录和 M3U 音源库只检查已保存的授权。如果文件已移动或权限失效，请回到「下载」重新选择。
-- **真机手测**　在手机上实际测试播放、锁屏、耳机按键、导出和重启恢复，再逐项标记「通过」或「异常」。结果保存在本机，更新安装包后需重新记录。
-- **导出诊断**　点自检页底部的「导出诊断」，预览后选择「另存为文本」。报告包含账号状态和手测结果，不含账号标识、链接、路径或令牌，也不会自动上传。[查看完整检查项](android/README.md#设备自检与真机手测)
-
-图中「本地音频 异常」由测试脚本写入，用于验证手测记录能否在重启后保留并随报告导出。
 
 ### 批量下载与队列管理
 
@@ -128,11 +131,20 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 - **设备自检**　查看系统架构、网络、省电模式和后台限制，核对账号、存储和队列状态。[查看自检步骤](#设备自检与真机手测)
 - **账号与下载**　查看账号状态、切换浏览地区或调整下载偏好。并行数、音质、文件名模板和保存目录与下载页共用。截图中的离线测试版不支持登录。
 - **外观与歌词**　可跟随系统或指定浅色、深色，也可关闭「滚动时收起底栏」。调整字号和行距时可直接预览效果，Android 12 及以上还可模糊远处歌词。
-- **本机数据**　封面缓存上限可选自动、64、256 或 512 MiB，修改后下次冷启动生效。清理封面缓存或最近播放会保留音乐文件和收藏。
+- **本机数据**　封面缓存上限可选自动、64、256 或 512 MiB，修改后下次冷启动生效。低内存设备选「自动」时，磁盘缓存上限为 64 MiB。清理封面缓存或最近播放会保留音乐文件和收藏。
 - **关于**　手动检查正式版更新、打开发布页、预览并导出诊断信息，或点群号复制到剪贴板。
 
 <details>
-<summary>查看横屏双栏设置</summary>
+<summary>查看小屏大字号与横屏双栏设置</summary>
+
+下图分别为 Android 8.0 竖屏和 Android 15（16 KiB 内存页）横屏，两者均使用 135% 系统字号。旋转屏幕后仍停留在设置页。
+
+<p align="center">
+  <a href="docs/screenshots/compact-settings.png"><img src="docs/screenshots/compact-settings.png" width="23%" alt="Android 8.0 大字号设置页，右上角的清单图标可打开设备自检"></a>
+  <a href="docs/screenshots/compact-landscape.png"><img src="docs/screenshots/compact-landscape.png" width="73%" alt="Android 15 大字号横屏设置页，标题右侧显示设备自检按钮"></a>
+</p>
+
+宽屏设备可在左侧切换「设置」和「关于」。
 
 <p align="center">
   <a href="docs/screenshots/settings-wide.png"><img src="docs/screenshots/settings-wide.png" width="100%" alt="横屏设置页，左侧切换设置与关于，右侧管理账号、下载和外观"></a>
@@ -164,7 +176,7 @@ Actions 中的测试包仅保留 1 天。离线测试包中的 `app.apk` 是测�
 
 1. 打开「资料库 → 导入音乐」，用系统文件选择器选取音频。点一首歌进入播放页，拖动进度条定位，点星标收藏，点「播放队列」切歌。
 2. 打开「歌词 → TTML · 在线与导出」，导入 UTF-8 编码的 LRC 或 TTML，也可输入有权使用的 HTTPS 歌词地址。地址以 `/` 结尾时，应用会向该服务发送歌名和艺人用于匹配。可以按 100 毫秒微调同步时间，导出原文或调整后的 LRC。宽屏横向布局中，播放控件与歌词并排显示。
-3. 点「播放队列」可上移或移除曲目、切换随机或循环模式，也能设置睡眠定时。在下载页粘贴允许播放和缓存的 HTTPS 音频直链即可在线播放。播放缓存上限为 128 MiB，官方试听不进入缓存。
+3. 点「播放队列」可上移或移除曲目、切换随机或循环模式，也能设置睡眠定时。长队列会随滚动按需加载列表项。在下载页粘贴允许播放和缓存的 HTTPS 音频直链即可在线播放。播放缓存上限为 128 MiB，官方试听不进入缓存。
 4. 返回桌面或锁屏后，音乐会继续播放。可在通知栏、锁屏或耳机上暂停、继续和切歌。点击媒体卡片返回应用，点底栏封面展开播放页。
 
 <details>
@@ -201,7 +213,9 @@ python3 fetch-auth.py
 gradle -Pm3Fixture=true :mobile:assembleDebug :mobile:assembleDebugAndroidTest
 ```
 
-[模拟器验收](.github/workflows/android-stability.yml)在 Android 14 和 15 上检查账号状态变化、文件授权、手测记录持久化和诊断报告导出，也会验证下载通知操作、断点恢复、标签和封面写入、TTML 解析、播放缓存、系统音乐库写入、动态封面和锁屏控制。[单元测试](.github/workflows/android-account.yml)覆盖诊断信息脱敏、账号状态、清单解析、歌单分页、模板校验、封面来源、设置迁移和下载规则。测试使用模拟网络响应与本地媒体。真实账号、在线音源和歌词服务、在线动态封面、实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
+[模拟器验收](.github/workflows/android-stability.yml)在 Android 8.0 和 Android 15（16 KiB 内存页）上检查小屏、大字号与屏幕旋转，在 Android 14 和 15 上检查账号状态变化、文件授权、手测记录持久化和诊断报告导出，也会验证下载通知操作、断点恢复、标签和封面写入、TTML 解析、播放缓存、系统音乐库写入、动态封面和锁屏控制。四组均验证本地转码与音频索引恢复。[查看 M19 扫描耗时与测试范围](android/README.md#m19-设备兼容性与性能)
+
+[单元测试](.github/workflows/android-account.yml)覆盖诊断信息脱敏、账号状态、清单解析、歌单分页、模板校验、封面来源、设置迁移和下载规则。测试使用模拟网络响应与本地媒体。真实账号、在线音源和歌词服务、在线动态封面、实体耳机、厂商锁屏和 ARM64 真机仍需单独验证。
 
 欢迎通过 [GitHub Issues](https://github.com/Andrew05213/applemusic-downloader-android/issues) 反馈问题，加入交流 QQ 群（**1131277036**）讨论，或提交 Pull Request。反馈时请附应用版本、机型、Android 版本和复现步骤。请勿上传密码、验证码、令牌、会话文件或私人音乐。
 
