@@ -1,6 +1,10 @@
 package dev.amdl.mobile
 
 import androidx.activity.compose.BackHandler
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +25,19 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+
+private fun Context.openDeviceSettings(alerts: TransferAlerts? = null) {
+    val app = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+    val target = when (alerts) {
+        null -> app
+        TransferAlerts.BLOCKED -> Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, TRANSFER_CHANNEL)
+        else -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    }
+    if (runCatching { startActivity(target) }.isFailure && runCatching { startActivity(app) }.isFailure) {
+        android.widget.Toast.makeText(this, "请在系统设置中查看应用详情", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
 
 @Composable
 internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, checks: DeviceChecklist, card: Color, background: Color,
@@ -83,6 +100,7 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
                         }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                         Text("${info.build} · API ${info.api} · $updated", style = MaterialTheme.typography.bodySmall)
                         Text(info.architecture, style = MaterialTheme.typography.bodySmall)
+                        Text("内存页 ${info.pageSize} · 应用堆 ${info.memory}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -110,7 +128,13 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
             }
             SettingsGroup("后台运行", card) {
                 SettingRow(Icons.Rounded.BatterySaver, "省电模式", info.battery)
-                SettingRow(Icons.Rounded.Settings, "后台活动", info.background)
+                SettingRow(Icons.Rounded.Settings, "后台活动", info.background, { context.openDeviceSettings() })
+                SettingRow(Icons.Rounded.Notifications, "下载通知", info.alerts.label,
+                    { context.openDeviceSettings(info.alerts) })
+                val scan = summary.scan
+                SettingRow(Icons.Rounded.LibraryMusic, "音频索引",
+                    if (queue.ready) "复用 ${scan.cached} · 检查 ${scan.inspected} · 跳过 ${scan.skipped} · ${scan.elapsedMs} ms"
+                    else "等待扫描完成")
             }
             SettingsGroup("问题反馈", card) {
                 Diagnostics(downloads, account, checks, info)

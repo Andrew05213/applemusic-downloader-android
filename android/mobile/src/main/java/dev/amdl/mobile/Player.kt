@@ -4,6 +4,8 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -123,10 +125,12 @@ fun Player(song: Song, audio: Playback, favorite: Boolean, like: () -> Unit, clo
                     }) { panel ->
                     when (panel) {
                         1 -> Lyrics(song, position, seek)
-                        2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            Text("播放队列", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                            QueueOptions(audio)
-                            audio.queue.forEachIndexed { i, track ->
+                        2 -> LazyColumn(Modifier.fillMaxSize()) {
+                            item {
+                                Text("播放队列", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                QueueOptions(audio)
+                            }
+                            itemsIndexed(audio.queue) { i, track ->
                                 Row(Modifier.fillMaxWidth().clickable { audio.select(i); queue = false }
                                     .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Cover(track, Modifier.size(44.dp), 7.dp)

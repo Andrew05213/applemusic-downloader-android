@@ -13,6 +13,31 @@ class DeviceChecksTest {
         false, 12000000, StorageState.READY, GrantState.DEFAULT, GrantState.GRANTED)
     private val queue = QueueSummary(true, 2, 3, 6, 1, 2, AudioQuality.FLAC)
 
+    @Test fun audioIndexRequiresMatchingFileAndWellFormedMetadata() {
+        val row = IndexedAudio(123, 500, "标题", "艺人", 42, null)
+        val text = row.encode()
+        assertEquals(row, IndexedAudio.read(text, 123, 500))
+        assertNull(IndexedAudio.read(text, 124, 500))
+        assertNull(IndexedAudio.read(text, 123, 501))
+        for (bad in listOf(null, "{", "{}", org.json.JSONObject(text).put("v", 2).toString(),
+            row.copy(seconds = -1).encode(), row.copy(suffix = "../wav").encode(), "x".repeat(8193))) {
+            assertNull(IndexedAudio.read(bad, 123, 500))
+        }
+    }
+
+    @Test fun appAndChannelRestrictionsAreDistinct() {
+        assertEquals(TransferAlerts.DISABLED, transferAlerts(false, 0))
+        assertEquals(TransferAlerts.NOT_CREATED, transferAlerts(true, null))
+        assertEquals(TransferAlerts.BLOCKED, transferAlerts(true, 0))
+        assertEquals(TransferAlerts.ENABLED, transferAlerts(true, 2))
+        assertEquals("未知", device.pageSize)
+        assertEquals("4 KiB", device.copy(pageBytes = 4096).pageSize)
+        val report = diagnosticText(device.copy(pageBytes = 16384, lowRam = true, memoryClass = 128,
+            alerts = TransferAlerts.BLOCKED), account.status(), queue.copy(scan = ScanStats(5, 2, 1, 8)), emptyMap())
+        for (value in listOf("16 KiB", "128 MiB", "低内存设备", "下载通知渠道已关闭", "命中 5 · 检查 2 · 跳过 1 · 8 ms"))
+            assertTrue(report.contains(value))
+    }
+
     @Test fun freshStartIsNotAConnectionFailureOrSubscriptionCheck() {
         assertEquals(AccountPhase.UNCHECKED, account.status().phase)
         doReturn(true).`when`(account).busy

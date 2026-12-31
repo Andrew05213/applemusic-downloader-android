@@ -108,12 +108,22 @@ internal fun DownloadHistory(files: DownloadFiles, play: (List<Song>, Int) -> Un
     var note by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
     val completed = remember(files.completed) { files.completed.associateBy { it.id } }
-    val records = remember(files.completed, files.records, mode, filter) {
-        val times = files.records.associate { it.id to it.time }
-        val all = if (mode == 0) files.records else files.completed.map { song ->
-            files.record(song, times[song.id] ?: 0L)
+    val songs = files.completed
+    val history = files.records
+    val groupedFiles by produceState<List<DownloadRecord>?>(null, songs, history) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            val times = history.associate { it.id to it.time }
+            songs.map { song ->
+                ensureActive()
+                files.record(song, times[song.id] ?: 0L)
+            }
         }
-        all.filter { row -> listOf(row.title, row.artist, row.batch, row.album).any { it.contains(filter, true) } }
+    }
+    val all = if (mode == 0) history else groupedFiles
+    val records = remember(all, mode, filter) {
+        all.orEmpty().filter { row -> filter.isEmpty() || row.title.contains(filter, true) ||
+            row.artist.contains(filter, true) || row.batch.contains(filter, true) || row.album.contains(filter, true) }
             .groupBy { when (mode) {
                 1 -> it.group
                 2 -> it.album
@@ -162,7 +172,8 @@ internal fun DownloadHistory(files: DownloadFiles, play: (List<Song>, Int) -> Un
                     }) { Text("打开导出目录 ›") }
                 }
                 if (note.isNotEmpty()) Text(note)
-                if (records.isEmpty()) Text(if (mode == 0) "没有匹配的历史记录" else "没有匹配的文件")
+                if (all == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (records.isEmpty()) Text(if (mode == 0) "没有匹配的历史记录" else "没有匹配的文件")
                 LazyColumn {
                     records.forEach { (group, rows) ->
                         if (mode != 0) item {

@@ -24,7 +24,13 @@ class MusicApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         val builder = ImageLoader.Builder(this)
-        val limit = initialCoverLimit
+        val lowRam = runCatching {
+            getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+        }.getOrDefault(false)
+        if (lowRam) builder.memoryCache {
+            coil.memory.MemoryCache.Builder(this).maxSizePercent(0.10).build()
+        }
+        val limit = if (lowRam && initialCoverLimit == CoverLimit.AUTO) CoverLimit.SMALL else initialCoverLimit
         if (limit != CoverLimit.AUTO) builder.diskCache {
             DiskCache.Builder().directory(cacheDir.resolve("image_cache"))
                 .maxSizeBytes(limit.mib * 1024L * 1024L).build()

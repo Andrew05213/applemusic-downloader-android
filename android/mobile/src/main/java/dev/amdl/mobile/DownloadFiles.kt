@@ -5,10 +5,14 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resolver: android.content.ContentResolver) {
+internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resolver: android.content.ContentResolver,
+                             private val index: SharedPreferences = prefs) {
+    var stats by mutableStateOf(ScanStats())
+        private set
     val exports = AudioExports(root, prefs, resolver)
     var completed by mutableStateOf(emptyList<Song>())
         private set
@@ -36,22 +40,67 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
 
     fun clearRecords() = saveRecords(emptyList())
 
+    private fun cache(edit: SharedPreferences.Editor, song: Song, size: Long, time: Long) {
+        val id = song.id.removePrefix("download:")
+        edit.putString("audio:$id", IndexedAudio(size, time, song.title, song.artist, song.length, song.suffix).encode())
+    }
+
+    private fun fromIndex(file: File, cached: IndexedAudio) = Song("download:" + file.name, cached.title, cached.artist,
+        prefs.getString(file.name + ":artwork", null)?.takeIf { it.startsWith("https://") },
+        Uri.fromFile(file).toString(), cached.seconds,
+        prefs.getString(file.name + ":link", null)?.takeIf { it.startsWith("https://music.apple.com/") },
+        false, cached.suffix)
+
     suspend fun load() {
-        val tracks = withContext(Dispatchers.IO) {
+        val (tracks, scan) = withContext(Dispatchers.IO) {
+            val start = android.os.SystemClock.elapsedRealtime()
             check(root.isDirectory || root.mkdirs())
             val files = checkNotNull(root.listFiles())
-            files.filter { it.name.endsWith(".part") && uuid(it.name.removeSuffix(".part")) &&
-                !File(root, it.name + ".etag").exists() }.forEach { it.delete() }
-            files.filter { it.isFile && uuid(it.name) }.sortedByDescending { it.lastModified() }
-                .mapNotNull { file -> runCatching { inspect(file, file) to file.length() }.getOrNull() }
+            val edit = index.edit()
+            val live = hashSetOf<String>()
+            var hits = 0
+            var probes = 0
+            var skipped = 0
+            val found = files.mapNotNull { file ->
+                ensureActive()
+                val id = file.name
+                if (id.endsWith(".part") && uuid(id.removeSuffix(".part")) &&
+                    !File(root, "$id.etag").exists()) file.delete()
+                if (!uuid(id) || !file.isFile) return@mapNotNull null
+                val size = file.length()
+                val modified = file.lastModified()
+                val key = "audio:$id"
+                val saved = runCatching { index.getString(key, null) }.getOrNull()
+                val cached = IndexedAudio.read(saved, size, modified)
+                val song = if (cached != null) {
+                    hits++
+                    fromIndex(file, cached)
+                } else {
+                    probes++
+                    val track = try { inspect(file, file) } catch (_: Exception) {
+                        skipped++
+                        return@mapNotNull null
+                    }
+                    cache(edit, track, size, modified)
+                    track
+                }
+                live.add(key)
+                Triple(song, size, modified)
+            }.sortedByDescending { it.third }
+            index.all.keys.filter { it.startsWith("audio:") && it !in live }.forEach { edit.remove(it) }
+            edit.apply()
+            found to ScanStats(hits, probes, skipped, android.os.SystemClock.elapsedRealtime() - start)
         }
+        stats = scan
         completed = tracks.map { it.first }
         exports.restore(completed)
         sizes = tracks.associate { it.first.id to it.second }
-        val saved = prefs.getString("records", null)
-        if (saved != null) records = DownloadRecord.decode(saved)
+        val saved = withContext(Dispatchers.IO) {
+            prefs.getString("records", null)?.let { DownloadRecord.decode(it) }
+        }
+        if (saved != null) records = saved
         else saveRecords(withContext(Dispatchers.IO) {
-            completed.take(500).map { record(it, File(root, it.id.removePrefix("download:")).lastModified()) }
+            tracks.take(500).map { record(it.first, it.third) }
         })
         refreshSpace()
     }
@@ -61,7 +110,14 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
     }
 
     suspend fun added(song: Song) {
-        val size = withContext(Dispatchers.IO) { File(root, song.id.removePrefix("download:")).length() }
+        val size = withContext(Dispatchers.IO) {
+            val file = File(root, song.id.removePrefix("download:"))
+            val bytes = file.length()
+            val edit = index.edit()
+            cache(edit, song, bytes, file.lastModified())
+            edit.apply()
+            bytes
+        }
         sizes = sizes + (song.id to size)
         completed = listOf(song) + completed
         saveRecords(listOf(record(song, System.currentTimeMillis())) + records.filterNot { it.id == song.id })
@@ -72,6 +128,7 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
         val id = song.id.removePrefix("download:")
         prefs.edit().putString("$id:tags", org.json.JSONObject(fields).toString())
             .putString("$id:artwork", fields["art"]).remove("format:$id").remove("output:$id").apply()
+        index.edit().remove("audio:$id").apply()
         exports.results.remove(song.id)
         completed = completed.map { if (it.id != song.id) it else song.copy(title = fields["title"] ?: song.title,
             artist = fields["artist"] ?: song.artist, artwork = fields["art"] ?: song.artwork) }
@@ -80,6 +137,7 @@ internal class DownloadFiles(val root: File, val prefs: SharedPreferences, resol
     }
 
     suspend fun removed(song: Song) {
+        index.edit().remove("audio:" + song.id.removePrefix("download:")).apply()
         exports.forget(song)
         sizes = sizes - song.id
         completed = completed.filterNot { it.id == song.id }

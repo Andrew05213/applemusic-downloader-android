@@ -1,6 +1,7 @@
 package dev.amdl.mobile
 
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -27,6 +28,18 @@ internal enum class GrantState(val label: String) {
     GRANTED("授权有效"), UNKNOWN("无法核对授权")
 }
 
+internal enum class TransferAlerts(val label: String) {
+    UNKNOWN("无法读取"), DISABLED("应用通知已关闭"), BLOCKED("下载通知渠道已关闭"),
+    NOT_CREATED("首次下载时创建渠道"), ENABLED("已允许")
+}
+
+internal fun transferAlerts(enabled: Boolean, importance: Int?): TransferAlerts = when {
+    !enabled -> TransferAlerts.DISABLED
+    importance == null -> TransferAlerts.NOT_CREATED
+    importance == 0 -> TransferAlerts.BLOCKED
+    else -> TransferAlerts.ENABLED
+}
+
 internal data class DeviceFacts(
     val api: Int,
     val abi: String,
@@ -39,8 +52,16 @@ internal data class DeviceFacts(
     val available: Long,
     val storage: StorageState,
     val output: GrantState,
-    val library: GrantState
+    val library: GrantState,
+    val pageBytes: Long = 0,
+    val lowRam: Boolean? = null,
+    val memoryClass: Int = 0,
+    val alerts: TransferAlerts = TransferAlerts.UNKNOWN
 ) {
+    val pageSize get() = if (pageBytes in 1024L..65536L && pageBytes % 1024L == 0L)
+        "${pageBytes / 1024} KiB" else "未知"
+    val memory get() = (if (memoryClass > 0) "$memoryClass MiB" else "未知") +
+        when (lowRam) { true -> " · 低内存设备"; false -> " · 标准设备"; null -> "" }
     val architecture get() = when (abi) {
         "arm64-v8a", "armeabi-v7a", "x86_64", "x86", "riscv64" -> abi
         else -> "未知架构"
@@ -58,12 +79,13 @@ internal data class DeviceFacts(
 }
 
 internal data class QueueSummary(val ready: Boolean, val running: Int, val parallel: Int,
-    val pending: Int, val paused: Int, val failed: Int, val quality: AudioQuality) {
+    val pending: Int, val paused: Int, val failed: Int, val quality: AudioQuality,
+    val scan: ScanStats = ScanStats()) {
     val label get() = if (!ready) "未就绪" else "运行 $running / $parallel · 未完成 $pending"
     companion object {
         fun from(queue: DownloadQueue) = QueueSummary(queue.ready, queue.runningCount, queue.concurrency,
             queue.tasks.size, queue.tasks.count { it.paused }, queue.tasks.count { it.failure != null },
-            queue.files.exports.settings.quality)
+            queue.files.exports.settings.quality, queue.files.stats)
     }
 }
 
@@ -72,6 +94,9 @@ internal fun diagnosticText(device: DeviceFacts, account: AccountStatus, queue: 
     manual: Map<DeviceTrial, TrialResult>): String = listOf(
     "AMDL Android ${BuildConfig.VERSION_NAME} · ${device.build}",
     "系统 API ${device.api} · ${device.architecture}",
+    "内存页  ${device.pageSize} · 应用堆上限  ${device.memory}",
+    "下载通知  ${device.alerts.label}",
+    "音频索引  命中 ${queue.scan.cached} · 检查 ${queue.scan.inspected} · 跳过 ${queue.scan.skipped} · ${queue.scan.elapsedMs} ms",
     "网络  ${device.network.label}",
     "省电模式  ${device.battery}",
     "后台限制  ${device.background}",
@@ -134,6 +159,12 @@ internal object DeviceChecks {
             return grant(uri != null, directory, match?.isReadPermission == true, match?.isWritePermission == true)
         }
         val available = runCatching { root.usableSpace }.getOrDefault(-1L)
+        val manager = runCatching { context.getSystemService(ActivityManager::class.java) }.getOrNull()
+        val alerts = runCatching {
+            val notifications = requireNotNull(context.getSystemService(NotificationManager::class.java))
+            transferAlerts(notifications.areNotificationsEnabled(),
+                notifications.getNotificationChannel(TRANSFER_CHANNEL)?.importance)
+        }.getOrDefault(TransferAlerts.UNKNOWN)
         ensureActive()
         DeviceFacts(Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.firstOrNull().orEmpty(), Process.is64Bit(),
             BuildConfig.M3_FIXTURE, BuildConfig.TOKEN_SERVICE_URL.isNotBlank(),
@@ -142,6 +173,9 @@ internal object DeviceChecks {
             if (Build.VERSION.SDK_INT >= 28) runCatching {
                 context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted
             }.getOrNull() else null, available, storage(root, available),
-            access(tree?.let(Uri::parse), true), access(library, false))
+            access(tree?.let(Uri::parse), true), access(library, false),
+            runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrDefault(0L),
+            runCatching { manager?.isLowRamDevice }.getOrNull(),
+            runCatching { manager?.memoryClass ?: 0 }.getOrDefault(0), alerts)
     }
 }

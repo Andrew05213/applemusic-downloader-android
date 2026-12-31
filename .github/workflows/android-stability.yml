@@ -1,7 +1,7 @@
 name: Android device and playback checks
 on:
   push:
-    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads, codex/android-m7-settings, codex/android-m8-artwork, codex/android-m9-batches, codex/android-m10-share, codex/android-m11-diagnostics, codex/android-m12-m18]
+    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads, codex/android-m7-settings, codex/android-m8-artwork, codex/android-m9-batches, codex/android-m10-share, codex/android-m11-diagnostics, codex/android-m12-m18, codex/android-m19-stability]
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,6 +36,8 @@ jobs:
           cp mobile/build/outputs/apk/androidTest/debug/mobile-debug-androidTest.apk fixture/tests.apk
           cd fixture
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 app.apk
+          python3 ../check_native_alignment.py app.apk
           unzip -Z1 app.apk > entries
           for abi in arm64-v8a x86_64; do
             for library in libamdl_account.so libffmpegkit.so libavcodec.so; do
@@ -60,10 +62,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35]
+        include:
+          - {api: 34, image: google_apis, profile: full, label: '34'}
+          - {api: 35, image: google_apis, profile: full, label: '35'}
+          - {api: 26, image: google_apis, profile: compat, label: '26'}
+          - {api: 35, image: google_apis_ps16k, profile: compat, label: '35-16k'}
     env:
       ANDROID_AVD_HOME: /home/runner/.android/avd
       API: ${{ matrix.api }}
+      IMAGE_TAG: ${{ matrix.image }}
+      PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -83,7 +91,7 @@ jobs:
           # Recent images require a 7.2 GiB minimum even with a smaller AVD setting.
           # These disposable test VMs only install APKs built by the fixture job.
           sudo rm -rf -- /usr/local/lib/android/sdk/ndk /usr/share/dotnet
-          image="system-images;android-$API;google_apis;x86_64"
+          image="system-images;android-$API;$IMAGE_TAG;x86_64"
           sdkmanager 'emulator' "$image"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n stability -k "$image" -p "$ANDROID_AVD_HOME/stability.avd"
@@ -106,14 +114,14 @@ jobs:
           done
           tail -60 "$RUNNER_TEMP/boot.log"
           exit 1
-      - name: Verify device checks, diagnostic export, share links, source library, batch queue, motion artwork, exports, settings, playback, media controls and account fallback
+      - name: Run offline ${{ matrix.profile }} checks on Android API ${{ matrix.label }}
         timeout-minutes: 16
         run: python3 -u android/stability.py
       - name: Collect evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: stability-api-${{ matrix.api }}
+          name: stability-api-${{ matrix.label }}
           retention-days: 7
           path: evidence/
           if-no-files-found: warn

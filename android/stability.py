@@ -1,4 +1,4 @@
-"""M11 offline checks. Only for the disposable CI emulator and the fixture package."""
+"""Offline checks. Only for the disposable CI emulator and the fixture package."""
 import os
 from pathlib import Path
 import re
@@ -101,6 +101,48 @@ def launch(cold=False):
     print(result)
 
 
+def check_compatibility():
+    page = "16384" if os.environ.get("IMAGE_TAG") == "google_apis_ps16k" else "4096"
+    result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.CompatibilityTest",
+                   "-e", "expectedPageBytes", page, APP + ".test/androidx.test.runner.AndroidJUnitRunner",
+                   timeout=120)
+    log = shell("logcat", "-d", "-s", "AMDLPerf:I", "*:S")
+    (OUT / "compatibility.txt").write_text(result + "\n" + log)
+    print(result, log)
+    if not re.search(r"^OK \(2 tests\)$", result, re.MULTILINE):
+        raise RuntimeError("Compatibility checks failed; see compatibility.txt")
+    passed(f"{page} byte pages, WAV to FLAC, 64 cached tracks and selective index recovery")
+    for metric in re.findall(r"AMDLPerf\s*:\s*(.*)", log):
+        with REPORT.open("a") as report:
+            report.write(f"  - {metric}\n")
+
+
+def compatibility_smoke():
+    shell("settings", "put", "system", "screen_off_timeout", "600000")
+    shell("settings", "put", "system", "font_scale", "1.35")
+    shell("wm", "size", "720x1280")
+    shell("wm", "density", "340")
+    shell("input", "keyevent", "82")
+    shell("wm", "dismiss-keyguard", check=False)
+    shell("svc", "wifi", "disable")
+    shell("svc", "data", "disable")
+    for apk in ("app", "tests"):
+        adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
+    check_compatibility()
+    shell("am", "force-stop", APP)
+    launch()
+    tap(screen("compact-home", "打开设置"), "打开设置")
+    screen("compact-settings", "设备自检")
+    shell("settings", "put", "system", "accelerometer_rotation", "0")
+    shell("settings", "put", "system", "user_rotation", "1")
+    time.sleep(2)
+    screen("compact-landscape", "设备自检")
+    png = (OUT / "compact-landscape.png").read_bytes()
+    if int.from_bytes(png[16:20], "big") <= int.from_bytes(png[20:24], "big"):
+        raise RuntimeError("Expected landscape after rotation")
+    passed("Compact display, 135% font size, home to settings and landscape recreation")
+
+
 def install_and_test_audio():
     shell("cmd", "package", "wait-for-handler", "--timeout", "30000")
     shell("settings", "put", "system", "screen_off_timeout", "600000")
@@ -118,6 +160,7 @@ def install_and_test_audio():
     for apk in ("app", "tests"):
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
     shell("cmd", "package", "compile", "-m", "speed", "-f", APP, timeout=120)
+    check_compatibility()
     check_output()
     # First-boot provisioning on API 35 can restore Wi-Fi and the keyguard
     # preference after sys.boot_completed. Reapply both after the picker flow.
@@ -558,7 +601,7 @@ def check_device():
         raise RuntimeError("Expected one diagnostic report in Downloads")
     report = adb("exec-out", "cat", filenames[0]).stdout.decode()
     for text in ("x86_64", "离线测试版", "本地音频 异常", "已测 1 / 5", "导出目录  应用内", "音源库  授权有效",
-                 "账号状态  暂时无法登录"):
+                 "账号状态  暂时无法登录", "内存页  4 KiB", "下载通知", "音频索引  命中"):
         if text not in report:
             raise RuntimeError(f"Diagnostic field missing: {text}")
     if any(value in report for value in ("content:", "http:", "https:", "/sdcard", "AMDL-Exports", "AMDL.m3u",
@@ -576,6 +619,13 @@ def check_device():
     passed("Local storage probe and cleanup, account status, manual checklist persistence, system export and redaction")
 
 
+def check_events():
+    events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
+    if APP in events:
+        raise RuntimeError("App crash or ANR in Android event log")
+    passed("No fixture app crash or ANR in Android event log")
+
+
 def main():
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or shell("getprop", "ro.kernel.qemu") != "1":
         raise SystemExit("Requires a disposable GitHub-hosted emulator")
@@ -586,6 +636,10 @@ def main():
     OUT.mkdir(exist_ok=True)
     REPORT.write_text(f"## Android offline emulator · API {api} · {abi}\n\n")
     try:
+        if os.environ.get("PROFILE") == "compat":
+            compatibility_smoke()
+            check_events()
+            return
         install_and_test_audio()
         check_downloads()
         seed_files()
@@ -600,10 +654,7 @@ def main():
         check_shares()
         check_device()
         check_unlink()
-        events = shell("logcat", "-d", "-b", "events", "-s", "am_anr", "am_crash")
-        if APP in events:
-            raise RuntimeError("App crash or ANR in Android event log")
-        passed("No fixture app crash or ANR in Android event log")
+        check_events()
     except Exception:
         try:
             capture("failure")

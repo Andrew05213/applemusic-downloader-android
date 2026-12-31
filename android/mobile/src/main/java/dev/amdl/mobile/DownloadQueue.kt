@@ -58,7 +58,8 @@ internal class DownloadQueue(
     companion object {
         private var instance: DownloadQueue? = null
         fun get(app: Application): DownloadQueue = instance ?: DownloadQueue(
-            DownloadFiles(File(app.filesDir, "music"), app.getSharedPreferences("download-names", 0), app.contentResolver),
+            DownloadFiles(File(app.filesDir, "music"), app.getSharedPreferences("download-names", 0), app.contentResolver,
+                app.getSharedPreferences("audio-index-v1", 0)),
             QueueStore(File(app.noBackupFilesDir, "direct-queue")),
             OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
                 .callTimeout(15, TimeUnit.MINUTES).connectTimeout(10, TimeUnit.SECONDS)
