@@ -35,6 +35,27 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.*
 import java.io.File
 
+// Surface creation and crop changes can each deliver a callback without
+// presenting a new frame. Count only changes to the texture timestamp.
+internal class CoverFrames {
+    private var last: Long? = null
+    var count = 0L
+        private set
+
+    fun update(timestamp: Long): Boolean {
+        if (last != timestamp) {
+            last = timestamp
+            count++
+        }
+        return count >= 2
+    }
+
+    fun reset() {
+        last = null
+        count = 0
+    }
+}
+
 internal class MotionState(val file: File, val key: String?) {
     var source by mutableStateOf<Uri?>(null)
     var local by mutableStateOf(false)
@@ -159,7 +180,10 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
     val source = state.source ?: return
     if (state.failed) return
     val context = LocalContext.current
-    key(state, source, state.revision) {
+    val local = source.scheme == "file"
+    var rebuilt by remember(state, source, state.revision) { mutableStateOf(false) }
+    key(state, source, state.revision, rebuilt) {
+        val frames = remember { CoverFrames() }
         val texture = remember { TextureView(context).apply { isOpaque = false } }
         val player = remember {
             ExoPlayer.Builder(context).build().apply {
@@ -177,6 +201,7 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
                 player.clearVideoSurface()
                 surface?.release()
                 surface = null
+                frames.reset()
                 state.rendered = false
             }
             fun attach(buffer: SurfaceTexture) {
@@ -194,8 +219,8 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
                     return true
                 }
                 override fun onSurfaceTextureUpdated(buffer: SurfaceTexture) {
-                    // A decoder callback alone does not guarantee the frame reached the view.
-                    if (!state.rendered) state.rendered = true
+                    val visible = !local || frames.update(buffer.timestamp)
+                    if (visible && !state.rendered) state.rendered = true
                 }
             }
             if (texture.isAvailable) texture.surfaceTexture?.let(::attach)
@@ -218,13 +243,26 @@ internal fun MotionVideo(state: MotionState, playing: Boolean) {
                 player.release()
             }
         }
-        LaunchedEffect(player) {
-            delay(15000)
-            if (!state.rendered) state.failed = true
-        }
-        // Read the snapshot during composition so a cover-only pause invalidates
-        // this scope even when the audio state and video source do not change.
         val shouldPlay = playing && !state.paused
+        LaunchedEffect(player, shouldPlay) {
+            if (!shouldPlay) return@LaunchedEffect
+            if (!local) {
+                delay(15000)
+                if (!state.rendered) state.failed = true
+                return@LaunchedEffect
+            }
+            // Recreate only the cover surface and decoder once. Pausing the
+            // song or cover cancels this check and never affects the session.
+            while (isActive) {
+                val before = frames.count
+                delay(5000)
+                if (frames.count == before || frames.count < 2) {
+                    state.rendered = false
+                    if (rebuilt) state.failed = true else rebuilt = true
+                    break
+                }
+            }
+        }
         SideEffect { player.playWhenReady = shouldPlay }
     }
 }

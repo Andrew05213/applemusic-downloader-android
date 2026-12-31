@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ArtworkAndExportTest {
+    @org.junit.Test fun repeatedTextureCallbacksDoNotProveMotion() {
+        val frames = CoverFrames()
+        org.junit.Assert.assertFalse(frames.update(0))
+        org.junit.Assert.assertFalse(frames.update(0))
+        org.junit.Assert.assertTrue(frames.update(100))
+        org.junit.Assert.assertTrue(frames.update(100))
+        org.junit.Assert.assertEquals(2L, frames.count)
+        frames.reset()
+        org.junit.Assert.assertFalse(frames.update(100))
+        org.junit.Assert.assertTrue(frames.update(200))
+    }
+
     @Test fun folderFieldsAndCombinedPreview() {
         val settings = OutputSettings(AudioQuality.FLAC, "{tracknum:02d} {title}",
             folder = "{artist} - {album} [{year}] {codec} {id}")
