@@ -40,7 +40,7 @@ abstract class OfflineQueueFixture {
         fail("Queue did not reach expected state")
     }
 
-    protected fun exercise(status: (Interceptor.Chain) -> Int, test: (DownloadQueue, File) -> Unit) {
+    internal fun exercise(status: (Interceptor.Chain) -> Int, test: (DownloadQueue, File) -> Unit) {
         val folder = File(app.cacheDir, UUID.randomUUID().toString())
         val snapshot = File(folder, "queue")
         val scope = MainScope()
