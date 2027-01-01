@@ -26,8 +26,8 @@ internal fun OutputPreferences(exports: AudioExports) {
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Tune, null, Modifier.size(26.dp), tint = rose)
         Text("下载偏好", Modifier.padding(horizontal = 12.dp), fontWeight = FontWeight.Medium)
-        Text("${exports.settings.quality.label} · ${exports.directoryName}", Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(exports.settings.quality.label, Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = LocalContentColor.current.copy(.7f))
         Icon(Icons.Rounded.ChevronRight, null)
     }
@@ -55,7 +55,7 @@ internal fun OutputPreferences(exports: AudioExports) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = rose.copy(.14f), selectedLabelColor = rose)
-                    FilterChip(!advanced, { advanced = false }, { Text("音质与保存") }, colors = colors)
+                    FilterChip(!advanced, { advanced = false }, { Text("导出格式") }, colors = colors)
                     FilterChip(advanced, { advanced = true }, { Text("文件夹与重名") }, colors = colors)
                 }
                 key(advanced) {
@@ -77,12 +77,12 @@ internal fun OutputPreferences(exports: AudioExports) {
                                 }
                             }
                             Text(when (conflict) {
-                                ConflictPolicy.NUMBER -> "保留两份，在新文件名后添加 (2)、(3)…"
-                                ConflictPolicy.SKIP -> "保留已有文件，并标记本次导出已跳过。"
-                                ConflictPolicy.REPORT -> "保留已有文件，在已下载列表中提示同名冲突。"
+                                ConflictPolicy.NUMBER -> "重名时追加 (2)、(3)…"
+                                ConflictPolicy.SKIP -> "重名时保留原文件，跳过导出。"
+                                ConflictPolicy.REPORT -> "保留原文件，在已下载列表提示冲突。"
                                 ConflictPolicy.REPLACE -> "将替换同名音频。目录不支持安全替换时停止导出。"
                             }, color = if (conflict == ConflictPolicy.REPLACE) MaterialTheme.colorScheme.error
-                                else LocalContentColor.current, style = MaterialTheme.typography.bodySmall)
+                                else LocalContentColor.current, style = MaterialTheme.typography.bodyMedium)
                             HorizontalDivider()
                             OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(),
                                 label = { Text("文件夹名称模板") }, placeholder = { Text("留空直接保存到所选目录") },
@@ -96,15 +96,17 @@ internal fun OutputPreferences(exports: AudioExports) {
                                 else -> "示例  " + OutputNaming.preview(draft)
                             }, style = MaterialTheme.typography.bodySmall, color = if (folderValid && valid)
                                 LocalContentColor.current else MaterialTheme.colorScheme.error)
-                            Text("仅对已授权的保存目录生效。留空不建子文件夹，{id} 使用本机下载编号。已有文件不会随模板移动。",
-                                style = MaterialTheme.typography.bodySmall)
+                            Disclosure("模板说明") {
+                                Text("仅在授权目录中创建子文件夹。留空则直接保存，已有文件不移动。")
+                                Text("{id} 代表本机下载编号。")
+                            }
                             if (tree == null) TextButton({ advanced = false }) { Text("前往选择保存目录") }
                         } else {
                             var menu by remember { mutableStateOf(false) }
                             Box {
                                 Row(Modifier.fillMaxWidth().clickable { menu = true }.heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Text("默认音质", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Text("默认导出格式", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                                     Text(quality.label, color = rose)
                                     Icon(Icons.Rounded.ExpandMore, null)
                                 }
@@ -139,8 +141,10 @@ internal fun OutputPreferences(exports: AudioExports) {
                                     "com.android.externalstorage.documents", "primary:Download")) }) { Text("选择文件夹") }
                                 if (tree != null) TextButton({ tree = null }) { Text("改为应用内") }
                             }
-                            Text("适用于新完成的直链任务和手动导出。保留原文件，选择文件夹后自动另存副本。",
-                                style = MaterialTheme.typography.bodySmall)
+                            Disclosure("导出说明") {
+                                Text("适用于新完成的直链任务和手动导出，不改变整曲下载或在线播放的源音质。")
+                                Text("选择文件夹后自动另存副本，原文件保留。")
+                            }
                         }
                         TextButton({
                             folder = ""

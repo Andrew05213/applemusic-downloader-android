@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,9 +37,8 @@ internal fun Recommendations(dir: Directory, local: List<Song>, library: Library
     Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin).padding(top = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text("为你推荐", Modifier.weight(1f), fontSize = grid.sectionSize, fontWeight = FontWeight.Bold)
-        if (picks.size > 1) TextButton({ start = (offset + minOf(3, picks.size - 1)) % picks.size }) {
-            Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp), tint = rose)
-            Text("换一批", Modifier.padding(start = 4.dp), color = rose)
+        if (picks.size > 1) Action(Icons.Rounded.Refresh, "换一批", color = rose) {
+            start = (offset + minOf(3, picks.size - 1)) % picks.size
         }
     }
     key(offset) {
@@ -53,15 +53,25 @@ internal fun Recommendations(dir: Directory, local: List<Song>, library: Library
                         val queue = shown.map { it.song }.filter { it.preview == song.preview }
                         play(queue, queue.indexOf(song))
                     }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(song, Modifier.size(76.dp), 13.dp)
+                    Box(Modifier.size(76.dp)) {
+                        Cover(song, Modifier.fillMaxSize(), 13.dp)
+                        Icon(when (pick.reason) {
+                            HomeReason.FAVORITE -> Icons.Rounded.Favorite
+                            HomeReason.ARTIST -> Icons.Rounded.Person
+                            HomeReason.GENRE -> Icons.Rounded.GraphicEq
+                            HomeReason.CHART -> Icons.Rounded.LocalFireDepartment
+                            HomeReason.LOCAL -> Icons.Rounded.LibraryMusic
+                        }, pick.reason.label, Modifier.align(Alignment.BottomEnd)
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+                            .padding(4.dp).size(16.dp), tint = rose)
+                    }
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(pick.reason, style = MaterialTheme.typography.labelMedium, color = rose)
                         Text(song.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, color = dim)
+                            style = MaterialTheme.typography.bodyMedium, color = dim)
                     }
                     val playable = song.canPlay()
-                    Icon(if (playable) Icons.Rounded.PlayCircle else Icons.Rounded.OpenInNew,
+                    Icon(if (playable) Icons.Rounded.PlayCircle else Icons.AutoMirrored.Rounded.OpenInNew,
                         if (!playable) "打开推荐歌曲" else if (song.preview) "试听推荐歌曲" else "播放推荐歌曲", tint = rose)
                 }
             }
@@ -73,14 +83,20 @@ internal fun Recommendations(dir: Directory, local: List<Song>, library: Library
 internal fun PlaylistNotes(info: PlaylistInfo, incomplete: Boolean) {
     var expanded by rememberSaveable(info.card.link) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = Grid.current.margin, vertical = 8.dp)) {
-        info.updated?.let { Text("更新于 $it", style = MaterialTheme.typography.bodySmall) }
+        info.updated?.let { Text("更新于 $it", style = MaterialTheme.typography.bodyMedium) }
         if (incomplete) Text("仅显示已载入的歌曲，部分曲目不可用", color = rose)
         info.description?.let { text ->
             var clipped by remember(text) { mutableStateOf(false) }
-            Text(text, Modifier.padding(top = 6.dp), maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow })
-            if (clipped || expanded) TextButton({ expanded = !expanded }) {
-                Text(if (expanded) "收起简介" else "展开简介", color = rose)
+            Row(Modifier.padding(top = 6.dp)) {
+                Text(text, Modifier.weight(1f).padding(top = 8.dp), maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis, onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow })
+                // Keep the text width stable while measuring overflow.
+                Box(Modifier.width(48.dp)) {
+                    if (clipped || expanded) IconButton({ expanded = !expanded }) {
+                        Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            if (expanded) "收起简介" else "展开简介", tint = rose)
+                    }
+                }
             }
         }
     }

@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import coil.imageLoader
@@ -131,6 +133,22 @@ internal fun SettingsGroup(title: String, card: Color, content: @Composable Colu
 }
 
 @Composable
+internal fun Disclosure(label: String, content: @Composable () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+            .clickable(role = Role.Button) { expanded = !expanded }.heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+            Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = rose)
+        }
+        if (expanded) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ProvideTextStyle(MaterialTheme.typography.bodyMedium) { content() }
+        }
+    }
+}
+
+@Composable
 internal fun SettingRow(icon: ImageVector, label: String, detail: String = "",
     click: (() -> Unit)? = null, checked: Boolean? = null, end: (@Composable () -> Unit)? = null) {
     val action = when {
@@ -143,7 +161,7 @@ internal fun SettingRow(icon: ImageVector, label: String, detail: String = "",
         Icon(icon, null, Modifier.size(24.dp), tint = rose)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(label, fontWeight = FontWeight.Medium)
-            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium,
                 color = LocalContentColor.current.copy(.68f))
         }
         when {
@@ -197,7 +215,7 @@ private fun Preferences(model: AppSettings, directory: Directory, queue: Downloa
             model.change(style.copy(theme = it))
         }
         SettingRow(Icons.Rounded.MotionPhotosOn, "自动播放动态封面",
-            "跟随系统动画设置，在线封面仅用非计费网络",
+            if (style.motion) "在线封面仅用非计费网络" else "",
             { model.change(style.copy(motion = !style.motion)) }, style.motion)
         SettingRow(Icons.Rounded.ViewAgenda, "滚动时收起底栏",
             click = { model.change(style.copy(compactDock = !style.compactDock)) }, checked = style.compactDock)
@@ -229,7 +247,7 @@ private fun Preferences(model: AppSettings, directory: Directory, queue: Downloa
         CoverCache()
         var confirm by remember { mutableStateOf(false) }
         if (library.history.isNotEmpty()) SettingRow(Icons.Rounded.History, "清空最近播放",
-            "共 ${library.history.size} 首", { confirm = true })
+            click = { confirm = true })
         if (confirm) ClearHistoryDialog(library) { confirm = false }
         library.error?.let { TextButton(library::clearError) { Text(it) } }
     }

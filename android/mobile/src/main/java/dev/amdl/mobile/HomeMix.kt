@@ -3,7 +3,11 @@ package dev.amdl.mobile
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class HomePick(val song: Song, val reason: String)
+internal enum class HomeReason(val label: String) {
+    FAVORITE("喜爱的歌曲"), ARTIST("常听艺人"), GENRE("相似风格"), CHART("本区热门"), LOCAL("本地音乐")
+}
+
+internal data class HomePick(val song: Song, val reason: HomeReason)
 
 internal object HomeMix {
     private fun key(value: String) = value.trim().lowercase()
@@ -18,14 +22,14 @@ internal object HomeMix {
         val chart = feed?.entries.orEmpty().map { it.song to key(it.genre) }
         val candidates = local.asSequence().filter { !it.preview }.map { it to genre(it) } + chart.asSequence()
         val ranked = candidates.distinctBy { key(it.first.title) to key(it.first.artist) }.map { (song, style) ->
-            val (score, label) = when {
-                song.id in liked -> 4 to "喜爱的歌曲"
-                key(song.artist) in artists -> 3 to "常听艺人"
-                style in genres -> 2 to "相似风格"
-                song.preview -> 1 to "本区热门"
-                else -> 0 to "本地音乐"
+            val (score, reason) = when {
+                song.id in liked -> 4 to HomeReason.FAVORITE
+                key(song.artist) in artists -> 3 to HomeReason.ARTIST
+                style in genres -> 2 to HomeReason.GENRE
+                song.preview -> 1 to HomeReason.CHART
+                else -> 0 to HomeReason.LOCAL
             }
-            (if (song.id in recent) score - 6 else score) to HomePick(song, label)
+            (if (song.id in recent) score - 6 else score) to HomePick(song, reason)
         }.sortedByDescending { it.first }.map { it.second }.toList()
         val diverse = ranked.distinctBy { key(it.song.artist) }
         return (diverse + ranked).distinctBy { it.song.id }.take(12)

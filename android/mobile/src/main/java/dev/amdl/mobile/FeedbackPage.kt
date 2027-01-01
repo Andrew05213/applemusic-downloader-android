@@ -76,7 +76,7 @@ internal fun FeedbackEntry(downloads: Downloads, checks: DeviceChecklist, issue:
                             Switch(attach, { attach = it; facts = null; failed = false },
                                 Modifier.semantics { contentDescription = "切换设备摘要" })
                         }
-                        Text("摘要含系统、运行状态和手测结果，不含账号、链接、文件名或日志。", style = MaterialTheme.typography.bodySmall)
+                        if (attach) Text("仅附系统、运行状态和手测结果。")
                         if (attach && facts == null) {
                             if (failed) Text("读取失败，请关闭摘要或重新开启重试。", color = MaterialTheme.colorScheme.error)
                             else LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -85,9 +85,9 @@ internal fun FeedbackEntry(downloads: Downloads, checks: DeviceChecklist, issue:
                     } else {
                         Text(report, Modifier.fillMaxWidth().background(rose.copy(.07f), RoundedCornerShape(14.dp))
                             .padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text("发送前请补充步骤，删去私人信息。", Modifier.padding(top = 8.dp),
+                            fontWeight = FontWeight.Medium)
                     }
-                    Text("请在发送前补充复现步骤，删去私人信息。应用不会自动提交。", Modifier.padding(top = 8.dp),
-                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                 }
             }
         }, dismissButton = { TextButton(::back) { Text(if (preview) "修改" else "取消") } },

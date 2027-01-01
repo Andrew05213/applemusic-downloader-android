@@ -17,7 +17,7 @@ class HomeMixTest {
         val local = listOf(played, song("Evening", "Sky", "Jazz"), song("Day", "Sea"), song("Like", "Sun"))
         val picks = HomeMix.select(null, local, listOf(local.last()), listOf(played))
         assertEquals(listOf("Like", "Day", "Evening", "Yesterday"), picks.map { it.song.id })
-        assertEquals(listOf("喜爱的歌曲", "常听艺人", "相似风格"), picks.take(3).map { it.reason })
+        assertEquals(listOf("喜爱的歌曲", "常听艺人", "相似风格"), picks.take(3).map { it.reason.label })
     }
 
     @Test fun localCopyWinsAndArtistsAreVaried() {
@@ -28,7 +28,9 @@ class HomeMixTest {
             emptyList(), emptyList())
         assertEquals(12, picks.size)
         assertEquals("Cloud", picks.first().song.title)
+        assertEquals(HomeReason.CHART, picks.first().reason)
         assertEquals(song, picks[1].song)
+        assertEquals(HomeReason.LOCAL, picks[1].reason)
         assertFalse(picks.any { it.song.id == "x" })
         assertTrue(HomeMix.select(null, emptyList(), listOf(song), emptyList()).isEmpty())
     }

@@ -354,9 +354,9 @@ def check_output():
     # Let the navigation transition settle before reading the tap bounds.
     time.sleep(0.5)
     tap(screen("output-ready", "下载偏好", "并行 3"), "下载偏好")
-    tap(screen("preferences", "默认音质", "选择文件夹", "保存设置"), "默认音质")
+    tap(screen("preferences", "默认导出格式", "选择文件夹", "保存设置"), "默认导出格式")
     tap(screen("quality", "ALAC 无损", "FLAC 无损", "MP3 · 320 kbps", "AAC-LC · 256 kbps",
-               interrupted_menu="默认音质"), "FLAC 无损")
+               interrupted_menu="默认导出格式"), "FLAC 无损")
     tap(screen("flac", "FLAC 无损", "选择文件夹"), "选择文件夹")
     tap_picker("amdl-exports", interrupted_button="选择文件夹")
     tap_picker("use this folder")
@@ -538,7 +538,8 @@ def check_settings():
     tap(screen("settings-confirm", "确认清空", "取消"), "取消")
     tap(screen("settings-cancel", "清空最近播放", "关于", absent=("确认清空",)), "关于")
     tap(screen("about", "检查更新", "查看发布页", "反馈问题", "导出诊断"), "反馈问题")
-    tap(screen("feedback-form", "首页与搜索", "附设备摘要", "预览反馈"), "首页与搜索")
+    summary_hint = "仅附系统、运行状态和手测结果。"
+    tap(screen("feedback-form", "首页与搜索", "附设备摘要", "预览反馈", absent=(summary_hint,)), "首页与搜索")
     tap(screen("feedback-area", "播放与歌词", "下载与导出"), "播放与歌词")
     tap(screen("feedback-selected", "播放与歌词", "预览反馈"), "预览反馈")
     minimal = screen("feedback-minimal", "反馈预览", "复制", "分享", "修改")
@@ -547,7 +548,7 @@ def check_settings():
     tap(minimal, "修改")
     tap(screen("feedback-edit", "切换设备摘要", "播放与歌词"), "切换设备摘要")
     time.sleep(1)
-    tap(screen("feedback-ready", "预览反馈", "播放与歌词"), "预览反馈")
+    tap(screen("feedback-ready", "预览反馈", "播放与歌词", summary_hint), "预览反馈")
     full = screen("feedback-preview", "反馈预览", "修改", "复制", "分享")
     body = next((s for s in full if "复现步骤" in s), "")
     if "主进程退出" not in body or "x86_64" not in body or any(
@@ -796,7 +797,9 @@ def check_device():
     tap(screen("device-home", "打开设置"), "打开设置")
     tap(screen("device-entry", "设备自检", "尚未检查账号"), "设备自检")
     tap(screen("device-checks", "本机存储与队列就绪", "真机手测", "尚未检查账号", "重新检查"), "重新检查")
-    tap(screen("device-refreshed", "真机手测", "已测 0 / 5 · 异常 0"), "真机手测")
+    tap(screen("device-refreshed", "设备详情", "已测 0 / 5 · 异常 0", absent=("音频索引",)), "设备详情")
+    tap(screen("device-details", "设备详情", "音频索引"), "设备详情")
+    tap(screen("device-collapsed", "真机手测", absent=("音频索引",)), "真机手测")
     tap(screen("device-manual", "本地音频", "未测", "异常", "返回自检"), "异常")
     tap(screen("device-marked", "已测 1 / 5 · 异常 1", "返回自检"), "返回自检")
     tap(screen("device-returned", "Apple Music 账号", "已测 1 / 5 · 异常 1"), "Apple Music 账号")

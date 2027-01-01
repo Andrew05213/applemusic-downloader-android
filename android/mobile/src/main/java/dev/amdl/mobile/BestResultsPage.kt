@@ -34,12 +34,11 @@ internal fun BestResults(cards: List<CatalogCard>, open: (CatalogCard) -> Unit) 
                     CatalogArt(card, 68)
                     Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(card.kind.title, style = MaterialTheme.typography.labelMedium, color = rose)
                         Text(card.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (card.subtitle.isNotBlank()) Text(card.subtitle, color = dim, maxLines = 1,
-                            style = MaterialTheme.typography.bodySmall, overflow = TextOverflow.Ellipsis)
+                            style = MaterialTheme.typography.bodyMedium, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Rounded.ChevronRight, "查看${card.kind.title}《${card.title}》详情", tint = dim)
+                    Icon(card.kind.icon, "查看${card.kind.title}《${card.title}》详情", tint = rose)
                 }
             }
         }

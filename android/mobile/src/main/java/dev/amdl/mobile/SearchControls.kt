@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +64,16 @@ internal fun SearchControls(dir: Directory, submit: () -> Unit) {
     }
 }
 
+internal val SearchKind.icon: ImageVector
+    get() = when (this) {
+        SearchKind.ALL -> Icons.Rounded.Search
+        SearchKind.LOCAL -> Icons.Rounded.LibraryMusic
+        SearchKind.SONG -> Icons.Rounded.MusicNote
+        SearchKind.ALBUM -> Icons.Rounded.Album
+        SearchKind.ARTIST -> Icons.Rounded.Person
+        SearchKind.PLAYLIST -> Icons.AutoMirrored.Rounded.QueueMusic
+    }
+
 @Composable
 internal fun SearchLanding(dir: Directory, count: Int) {
     val margin = Grid.current.margin
@@ -78,11 +90,9 @@ internal fun SearchLanding(dir: Directory, count: Int) {
             Box(Modifier.size(46.dp).background(rose, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.LibraryMusic, null, tint = Color.White)
             }
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("在本机搜索", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                Text("已下载与已导入 · $count 首", style = MaterialTheme.typography.bodySmall,
-                    color = foreground.copy(.65f))
-            }
+            Text("在本机搜索", Modifier.weight(1f).padding(horizontal = 12.dp),
+                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text("$count 首", style = MaterialTheme.typography.bodyMedium, color = foreground.copy(.72f))
             Icon(Icons.Rounded.ChevronRight, null, tint = rose)
         }
     }
@@ -99,10 +109,9 @@ internal fun SearchLanding(dir: Directory, count: Int) {
                     focus.clearFocus()
                     dir.repeatSearch(entry)
                 }.heightIn(min = 52.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.History, null, Modifier.size(20.dp), tint = foreground.copy(.52f))
+                    Icon(entry.kind.icon, entry.kind.title, Modifier.size(20.dp), tint = foreground.copy(.72f))
                     Text(entry.term, Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    Text(entry.kind.title, color = foreground.copy(.64f), style = MaterialTheme.typography.bodySmall)
                 }
                 Action(Icons.Rounded.Close, "移除搜索记录 ${entry.term}", 17, foreground.copy(.6f)) { dir.forget(entry) }
             }

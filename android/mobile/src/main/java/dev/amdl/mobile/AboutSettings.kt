@@ -51,7 +51,7 @@ internal fun AboutSettings(model: AppSettings, card: Color, downloads: Downloads
         SettingRow(Icons.Rounded.SystemUpdate, "检查更新", when {
             model.checking -> "正在检查…"
             model.updateStatus.isNotEmpty() -> model.updateStatus
-            else -> "仅检查 GitHub 正式版"
+            else -> "仅正式版"
         }, if (model.checking) null else model::checkUpdates) {
             if (model.checking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             else Icon(Icons.Rounded.Refresh, null, tint = rose)
@@ -59,7 +59,7 @@ internal fun AboutSettings(model: AppSettings, card: Color, downloads: Downloads
         SettingRow(Icons.AutoMirrored.Rounded.OpenInNew, "查看发布页", click = { open("/releases") })
     }
     SettingsGroup("项目与交流", card) {
-        SettingRow(Icons.Rounded.Code, "GitHub 仓库", "Andrew05213 / applemusic-downloader-android", { open("") })
+        SettingRow(Icons.Rounded.Code, "GitHub 仓库", click = { open("") })
         FeedbackEntry(downloads, model.checklist) { open("/issues/new") }
         Diagnostics(downloads, account, model.checklist)
         SettingRow(Icons.Rounded.Forum, "交流 QQ 群", "1131277036", {
@@ -115,7 +115,7 @@ internal fun Diagnostics(downloads: Downloads, account: AccountController, check
     SettingRow(Icons.Rounded.Description, "导出诊断", when {
         scanning -> "正在检查本机状态…"
         message.isNotEmpty() -> message
-        else -> "先预览，不包含账号标识、链接和路径"
+        else -> ""
     }, if (scanning) null else preview)
     if (report.isNotEmpty()) AlertDialog(onDismissRequest = { report = "" },
         title = { Text("诊断预览") }, text = {
