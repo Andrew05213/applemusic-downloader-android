@@ -11,7 +11,7 @@ enum class SearchKind(val title: String, val entity: String) {
 }
 
 data class CatalogCard(val kind: SearchKind, val id: String, val title: String, val subtitle: String,
-                       val art: String?, val region: String) {
+                       val art: String?, val region: String, val released: java.time.LocalDate? = null) {
     val link get() = "https://music.apple.com/$region/${kind.entity}/$id"
 }
 
@@ -19,7 +19,8 @@ data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = fals
                    val collection: String? = null, val playlist: Boolean = false, val incomplete: Boolean = false,
                    val origin: String? = null, val cards: List<CatalogCard> = emptyList(),
                    val detail: CatalogCard? = null, val more: Boolean = false, val nextOffset: Int = 0,
-                   val groups: Map<SearchKind, Results> = emptyMap())
+                   val groups: Map<SearchKind, Results> = emptyMap(), val albumInfo: AlbumInfo? = null,
+                   val rankedOnly: Boolean = false)
 
 class Directory(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("catalog", 0)
@@ -132,9 +133,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
         private set
     private val stack = ArrayDeque<Results>()
     val nested get() = stack.isNotEmpty()
-    private val cache = object : LinkedHashMap<String, Results>(16, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Results>?) = size > 16
-    }
+    internal val detailCache = DetailCache()
 
     fun choose(value: SearchKind) {
         if (kind == value && !nested) return
@@ -151,31 +150,62 @@ class Directory(app: Application) : AndroidViewModel(app) {
 
     fun open(card: CatalogCard) {
         searchJob?.cancel()
+        if (stack.lastOrNull()?.detail?.link == card.link) {
+            back()
+            return
+        }
+        if (stack.size >= 16) stack.removeAt(1)
         stack.addLast(matches.copy(busy = false))
         matches = Results(busy = true, detail = card)
         searchJob = viewModelScope.launch { matches = loadCard(card) }
     }
 
+    private val releases = object : LinkedHashMap<String, List<CatalogCard>>(8, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<CatalogCard>>?) = size > 8
+    }
+
+    private suspend fun works(artist: CatalogCard): List<CatalogCard> {
+        detailCache[artist]?.let { return it.cards }
+        releases[artist.link]?.let { return it }
+        val cards = Catalog.artistAlbums(artist)
+        currentCoroutineContext().ensureActive()
+        if (cards.isNotEmpty()) releases[artist.link] = cards
+        return cards
+    }
+
+    internal suspend fun related(info: AlbumInfo, rankedOnly: Boolean): List<CatalogCard> {
+        val artist = info.artist ?: return emptyList()
+        val cards = if (rankedOnly) discovery?.takeIf { it.store == artist.region }?.entries.orEmpty()
+            .filter { it.artist?.id == artist.id }.mapNotNull { it.album }
+        else works(artist)
+        return cards.filter { it.id != info.card.id && it.region == info.card.region }.distinctBy { it.id }.take(12)
+    }
+
     private suspend fun loadCard(card: CatalogCard): Results {
-        val result = cache[card.link] ?: fetch {
-            if (card.kind == SearchKind.ARTIST) Catalog.artist(card)
+        val result = detailCache[card] ?: fetch {
+            if (card.kind == SearchKind.ARTIST) Catalog.artist(card, ::works)
             else Catalog.search(card.link, card.region).copy(origin = card.link)
         }
         currentCoroutineContext().ensureActive()
-        if (result.message == null) cache[card.link] = result
+        detailCache.remember(card, result)
         return result.copy(detail = card)
     }
 
     internal fun explore(card: CatalogCard) {
         if (card.region != country) return
         detailJob?.cancel()
-        if (discoveryDetail.detail != card) discoveryStack.addLast(discoveryDetail.copy(busy = false))
+        if (discoveryStack.lastOrNull()?.detail?.link == card.link) {
+            leaveDiscoveryDetail()
+            return
+        }
+        if (discoveryDetail.detail != card) {
+            if (discoveryStack.size >= 16) discoveryStack.removeAt(1)
+            discoveryStack.addLast(discoveryDetail.copy(busy = false))
+        }
         discoveryDetail = Results(busy = true, detail = card)
         detailJob = viewModelScope.launch {
             val result = loadCard(card)
-            val fallback = if (result.message != null) discovery?.rankedSongs(card).orEmpty() else emptyList()
-            discoveryDetail = if (fallback.isEmpty()) result else result.copy(
-                songs = fallback, message = "完整资料暂不可用，仅显示本区上榜歌曲")
+            discoveryDetail = discovery?.partialDetails(card, result) ?: result
         }
     }
 

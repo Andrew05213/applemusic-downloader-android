@@ -681,6 +681,30 @@ def check_discovery():
     passed("Discovery snapshot, original ranks, genre shelves, partial album, back navigation and failed refresh")
 
 
+def check_details():
+    tap(screen("details-chart", "榜上艺人", "南岸"), "南岸")
+    tap(screen("details-offline-artist", "南岸", "上榜专辑", "晚风电台", "上榜歌曲", "海边散步",
+               absent=("最新发布",)), "晚风电台")
+    screen("details-offline-album", "晚风电台", "查看艺人", "海边散步",
+           "完整资料暂不可用，仅显示本区上榜歌曲", absent=("曲目",))
+    shell("input", "keyevent", "4")
+    screen("details-offline-back", "南岸", "上榜专辑", "晚风电台")
+    shell("am", "force-stop", APP)
+    result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.DetailsIntegrationTest",
+                   "-e", "details", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=120)
+    (OUT / "details.txt").write_text(result)
+    print(result)
+    for name in ("artist", "album", "return"):
+        png = adb("exec-out", "run-as", APP, "cat", f"files/details-{name}.png", check=False).stdout
+        if png.startswith(b"\x89PNG"):
+            (OUT / f"details-{name}.png").write_bytes(png)
+    if not re.search(r"^OK \(1 test\)$", result, re.MULTILINE):
+        raise RuntimeError("Catalog details test failed; see details.txt")
+    if not all((OUT / f"details-{name}.png").is_file() for name in ("artist", "album", "return")):
+        raise RuntimeError("Missing details screenshots")
+    passed("Catalog details, latest release, duration, artist navigation, offline albums and search isolation")
+
+
 def check_search():
     shell("am", "force-stop", APP)
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.SearchIntegrationTest",
@@ -797,14 +821,20 @@ def main():
         check_unlink()
         check_search()
         check_discovery()
+        check_details()
         check_events()
     except Exception:
         try:
             capture("failure")
-            crashes = shell("logcat", "-d", "-b", "crash", "-t", "80", check=False)
-            (OUT / "crash.txt").write_text(crashes)
         except (subprocess.SubprocessError, RuntimeError):
             print("The emulator did not return a failure screenshot")
+        try:
+            state = adb("get-state", timeout=8, check=False)
+            print("ADB state:", (state.stdout + state.stderr).decode(errors="replace").strip())
+            crashes = shell("logcat", "-d", "-b", "crash", "-t", "80", timeout=10, check=False)
+            (OUT / "crash.txt").write_text(crashes)
+        except (subprocess.SubprocessError, UnicodeError):
+            print("The emulator did not return crash diagnostics")
         raise
     finally:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

@@ -138,22 +138,12 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             item { ResultStatus(dir.charts, dir::refresh) }
         }
         if (page == 4 || discovering && detail != null) item {
-            if (!discovering) {
+            if (!discovering && detail == null) {
                 SearchControls(dir, submit)
-                if (term.isBlank() && detail == null) SearchLanding(dir, offline.size)
+                if (term.isBlank()) SearchLanding(dir, offline.size)
             }
-            if (detail != null) {
-                TextButton(back) { Text("‹ 返回上一级") }
-                Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin)
-                    .background(Brush.horizontalGradient(listOf(rose.copy(.16f), rose.copy(.03f))),
-                        RoundedCornerShape(24.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CatalogArt(detail, 92)
-                    Column(Modifier.padding(start = 16.dp)) {
-                        Text(detail.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                        Text(detail.subtitle.ifBlank { detail.kind.title }, color = dim)
-                    }
-                }
-            }
+            if (detail != null) TextButton(back) { Text("‹ 返回上一级") }
+            if (detail != null || found.albumInfo != null) DetailHero(found, showCard)
             if (!found.more) ResultStatus(found) {
                 if (detail == null) submit()
                 else if (discovering) dir.explore(detail)
@@ -251,8 +241,9 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                         CatalogStrip(section.cards.take(8), dir::open)
                     }
                 }
-                if (found.cards.isNotEmpty()) {
-                    if (detail != null) item { Heading("专辑 · ${found.cards.size}") }
+                if (detail?.kind == SearchKind.ARTIST) {
+                    item { ArtistReleases(found, showCard) }
+                } else if (found.cards.isNotEmpty()) {
                     items(found.cards) { card ->
                         Row(Modifier.fillMaxWidth().clickable { showCard(card) }.padding(grid.margin, 7.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -267,14 +258,22 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 }
                 if (found.songs.isNotEmpty()) item {
                     val name = found.collection
-                    if (name == null) Heading(if (detail != null) "热门歌曲" else "Apple Music")
+                    if (name == null) Heading(when {
+                        found.rankedOnly -> "上榜歌曲"
+                        detail != null -> "热门歌曲"
+                        else -> "Apple Music"
+                    })
                     else Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Cover(found.songs.first(), Modifier.size(52.dp))
+                        if (found.albumInfo == null) Cover(found.songs.first(), Modifier.size(52.dp))
                         val kind = if (found.playlist) BatchKind.PLAYLIST else BatchKind.ALBUM
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("${kind.label} · ${found.songs.size} 首", color = dim, style = MaterialTheme.typography.bodySmall)
+                            if (found.albumInfo != null) {
+                                Text("曲目", fontSize = grid.sectionSize, fontWeight = FontWeight.Bold)
+                            } else {
+                                Text(name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${kind.label} · ${found.songs.size} 首", color = dim, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             val share = remember(found.origin) { found.origin?.let { SharedCollection.parse(it) } }
@@ -293,6 +292,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     }
                 }
                 tracks(found.songs)
+                found.albumInfo?.let { info -> item { AlbumFooter(info, found.rankedOnly, dir, showCard) } }
                 if (found.more) item {
                     if (found.busy || found.message != null) ResultStatus(found, dir::nextPage)
                     else TextButton(dir::nextPage, Modifier.fillMaxWidth()) { Text("载入更多", color = rose) }
@@ -349,7 +349,7 @@ fun Heading(text: String) {
 }
 
 @Composable
-private fun CatalogArt(card: CatalogCard, size: Int) {
+internal fun CatalogArt(card: CatalogCard, size: Int) {
     val artist = card.kind == SearchKind.ARTIST
     val hue = (card.id.hashCode() and 0xffff) % 360
     val tint = Color.hsv(hue.toFloat(), .59f, .8f)

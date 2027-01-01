@@ -1,6 +1,8 @@
 package dev.amdl.mobile
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -106,7 +108,8 @@ object Catalog {
         val declared = meta?.optInt("trackCount", 0) ?: 0
         val incomplete = album != null && (declared > matches.size ||
             (declared <= 0 && (rows?.length() ?: 0) >= 200))
-        return Results(matches, collection = album, incomplete = incomplete)
+        return Results(matches, collection = album, incomplete = incomplete,
+            albumInfo = request.album?.let { AlbumInfo.read(request.region, it, rows) })
     }
 
     internal suspend fun playlist(request: Query, load: suspend (String) -> JSONObject): Results {
@@ -167,7 +170,7 @@ object Catalog {
                 if (!Regex("""pl\.[A-Za-z0-9_-]{6,100}""").matches(id)) return@mapNotNull null
             } else if (!numericId.matches(id)) return@mapNotNull null
             val title = item.optString(if (playlist) "name" else if (artist) "artistName" else "collectionName")
-            if (title.isBlank()) return@mapNotNull null
+            if (title.isBlank() || title == "null") return@mapNotNull null
             val info = listOfNotNull(
                 item.optString(if (playlist) "curatorName" else "artistName").takeUnless { artist || it.isBlank() },
                 item.optString("primaryGenreName").takeIf { it.isNotBlank() },
@@ -176,7 +179,8 @@ object Catalog {
             ).joinToString(" · ")
             val image = if (!playlist) item.optString("artworkUrl100").replace("/100x100bb.", "/600x600bb.")
                 else item.optJSONObject("artwork")?.optString("url")?.replace("{w}", "600")?.replace("{h}", "600")
-            CatalogCard(kind, id, title, info, image?.takeIf { allowed(it) { h -> h.endsWith(".mzstatic.com") } }, region)
+            CatalogCard(kind, id, title, info, image?.takeIf { allowed(it) { h -> h.endsWith(".mzstatic.com") } }, region,
+                if (kind == SearchKind.ALBUM) releaseDate(item.optString("releaseDate")) else null)
         }.distinctBy { it.id }
 
     internal suspend fun categories(text: String, country: String, kind: SearchKind, offset: Int = 0) =
@@ -208,15 +212,42 @@ object Catalog {
         return page.copy(more = more, nextOffset = offset + raw.length())
     }
 
-    internal suspend fun artist(card: CatalogCard): Results = withContext(Dispatchers.IO) {
+    internal suspend fun artistAlbums(card: CatalogCard): List<CatalogCard> = withContext(Dispatchers.IO) {
+        require(card.kind == SearchKind.ARTIST && numericId.matches(card.id))
+        val url = lookup(region(card.region), card.id)
+        val albums = get("$url&entity=album&limit=200").optJSONArray("results")
+            ?: throw Failure("无法识别专辑目录")
+        artistWorks(albums, card)
+    }
+
+    internal suspend fun artist(card: CatalogCard, albums: suspend (CatalogCard) -> List<CatalogCard> = ::artistAlbums,
+                                tracks: suspend (String) -> JSONObject = { get(it) }): Results = coroutineScope {
         val store = region(card.region)
-        require(numericId.matches(card.id))
+        require(card.kind == SearchKind.ARTIST && numericId.matches(card.id))
         val url = lookup(store, card.id)
-        val albums = get("$url&entity=album&limit=200").optJSONArray("results") ?: JSONArray()
-        val songs = get("$url&entity=song&limit=20").optJSONArray("results")
-        Results(songs = rows(songs, 21) {
-            if (it.optString("kind") == "song" && it.optString("artistId") == card.id) row(it, store, false) else null
-        }, cards = cards(albums, store, SearchKind.ALBUM))
+        suspend fun <T> section(load: suspend () -> T): T? = try {
+            load()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: IOException) { null }
+        val works = async { section { albums(card) } }
+        val top = async(Dispatchers.IO) {
+            section {
+                rows(tracks("$url&entity=song&limit=20").optJSONArray("results"), 21) {
+                    if (it.optString("kind") == "song" && it.optString("artistId") == card.id) row(it, store, false) else null
+                }.take(20)
+            }
+        }
+        val releases = works.await()
+        val songs = top.await()
+        val warning = when {
+            releases == null && songs.isNullOrEmpty() || songs == null && releases.isNullOrEmpty() ->
+                throw Failure("艺人资料暂不可用，请稍后重试")
+            releases == null -> "专辑暂不可用，已保留热门歌曲"
+            songs == null -> "热门歌曲暂不可用，已保留专辑"
+            else -> null
+        }
+        Results(songs = songs.orEmpty(), cards = releases.orEmpty(), message = warning)
     }
 
     internal suspend fun discover(country: String): DiscoveryFeed = withContext(Dispatchers.IO) {
