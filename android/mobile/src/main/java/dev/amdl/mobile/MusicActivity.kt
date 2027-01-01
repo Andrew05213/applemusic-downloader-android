@@ -146,10 +146,16 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
     var accountOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val holder = rememberSaveableStateHolder()
-    val lists = pages.map { rememberLazyListState() }
+    val lists = pages.mapIndexed { index, _ ->
+        if (index == 4) key(dir.country, dir.kind, dir.query) { rememberLazyListState() }
+        else rememberLazyListState()
+    }
+    val discoveringDetail = page == 1 && dir.discoveryDetail.detail != null
+    val scroll = if (discoveringDetail || page == 4 && dir.matches.detail != null)
+        rememberLazyListState() else lists[page]
     val scope = rememberCoroutineScope()
     fun navigate(target: Int) {
-        if (target == page) scope.launch { lists[target].animateScrollToItem(0) }
+        if (target == page) scope.launch { scroll.animateScrollToItem(0) }
         page = target
     }
     SourceSettings(downloads.shares)
@@ -196,8 +202,6 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
         }
         return
     }
-    val discoveringDetail = page == 1 && dir.discoveryDetail.detail != null
-    val scroll = if (discoveringDetail) rememberLazyListState() else lists[page]
     val compact by remember(scroll) {
         derivedStateOf { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 100 }
     }

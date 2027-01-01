@@ -716,14 +716,16 @@ def check_details():
                    "-e", "details", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=120)
     (OUT / "details.txt").write_text(result)
     print(result)
-    for name in ("artist", "album", "return"):
+    details = ("artist", "album", "return", "best-overview", "best-song", "best-album", "best-back", "best-return")
+    for name in details:
         png = adb("exec-out", "run-as", APP, "cat", f"files/details-{name}.png", check=False).stdout
         if png.startswith(b"\x89PNG"):
             (OUT / f"details-{name}.png").write_bytes(png)
-    if not re.search(r"^OK \(1 test\)$", result, re.MULTILINE):
+    if not re.search(r"^OK \(2 tests\)$", result, re.MULTILINE):
         raise RuntimeError("Catalog details test failed; see details.txt")
-    if not all((OUT / f"details-{name}.png").is_file() for name in ("artist", "album", "return")):
+    if not all((OUT / f"details-{name}.png").is_file() for name in details):
         raise RuntimeError("Missing details screenshots")
+    passed("Best results, song metadata, album navigation and return to search")
     passed("Catalog details, latest release, duration, artist navigation, offline albums and search isolation")
 
 

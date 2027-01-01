@@ -20,7 +20,8 @@ data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = fals
                    val origin: String? = null, val cards: List<CatalogCard> = emptyList(),
                    val detail: CatalogCard? = null, val more: Boolean = false, val nextOffset: Int = 0,
                    val groups: Map<SearchKind, Results> = emptyMap(), val albumInfo: AlbumInfo? = null,
-                   val rankedOnly: Boolean = false)
+                   val rankedOnly: Boolean = false, val profiles: Map<String, SongProfile> = emptyMap(),
+                   val best: List<CatalogCard> = emptyList())
 
 class Directory(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("catalog", 0)
@@ -28,7 +29,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
         private set
     var query by mutableStateOf("")
         private set
-    private val engine = CatalogSearch(!BuildConfig.M3_FIXTURE && BuildConfig.TOKEN_SERVICE_URL.isNotBlank())
+    internal val engine = CatalogSearch(!BuildConfig.M3_FIXTURE && BuildConfig.TOKEN_SERVICE_URL.isNotBlank())
     internal var recent by mutableStateOf(readRecent())
         private set
     private fun readRecent() = RecentSearches.decode(runCatching {
@@ -149,6 +150,10 @@ class Directory(app: Application) : AndroidViewModel(app) {
     }
 
     fun open(card: CatalogCard) {
+        val song = if (card.kind == SearchKind.SONG) {
+            val section = matches.groups[SearchKind.SONG] ?: matches
+            section.profiles["apple:${card.region}:${card.id}"] ?: return
+        } else null
         searchJob?.cancel()
         if (stack.lastOrNull()?.detail?.link == card.link) {
             back()
@@ -156,6 +161,10 @@ class Directory(app: Application) : AndroidViewModel(app) {
         }
         if (stack.size >= 16) stack.removeAt(1)
         stack.addLast(matches.copy(busy = false))
+        if (song != null) {
+            matches = Results(songs = listOf(song.song), detail = song.card, profiles = mapOf(song.song.id to song))
+            return
+        }
         matches = Results(busy = true, detail = card)
         searchJob = viewModelScope.launch { matches = loadCard(card) }
     }

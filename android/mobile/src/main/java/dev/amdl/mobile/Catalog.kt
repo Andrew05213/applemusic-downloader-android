@@ -95,13 +95,17 @@ object Catalog {
     }
 
     internal fun fromLookup(request: Query, json: JSONObject): Results {
-        val matches = parse(request, json)
+        val single = request.track?.let {
+            songPage(json.optJSONArray("results"), request.region, 201, it)
+        }
+        val matches = single?.songs ?: parse(request, json)
         if (matches.isEmpty() && request.album != null) {
             throw Failure("该地区的公开目录未返回专辑曲目，请粘贴单曲链接")
         }
         if (matches.isEmpty() && request.region == "cn") {
             throw Failure("中国大陆公开目录未返回歌曲，请粘贴单曲链接或手动切换地区")
         }
+        if (single != null) return single
         val rows = json.optJSONArray("results")
         val meta = rows?.optJSONObject(0)
         val album = request.album?.let { meta?.optString("collectionName").orEmpty().ifBlank { "专辑 $it" } }
@@ -203,11 +207,22 @@ object Catalog {
             searchPage(rows, store, kind, offset)
         }
 
+    private fun songPage(raw: JSONArray?, store: String, limit: Int, track: String? = null): Results {
+        val profiles = mutableMapOf<String, SongProfile>()
+        val songs = rows(raw, limit) { item ->
+            if (item.optString("kind") != "song" || (track != null && item.optString("trackId") != track))
+                return@rows null
+            val song = row(item, store, false) ?: return@rows null
+            profiles.getOrPut(song.id) { SongProfile.fromRow(store, song, item) }.song
+        }
+        return Results(songs, profiles = profiles)
+    }
+
     // The server offset counts raw rows, including duplicates and discarded items.
     internal fun searchPage(raw: JSONArray, store: String, kind: SearchKind, offset: Int): Results {
         val more = raw.length() == 20 && offset < 180
         val page = if (kind == SearchKind.SONG) {
-            Results(songs = rows(raw, 20) { if (it.optString("kind") == "song") row(it, store, false) else null })
+            songPage(raw, store, 20)
         } else Results(cards = cards(raw, store, kind))
         return page.copy(more = more, nextOffset = offset + raw.length())
     }

@@ -57,6 +57,47 @@ class DetailsIntegrationTest {
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(cmd)).use { it.readBytes() }
     }
 
+    @Test fun bestSongAndAlbumReturnToSearch() {
+        assumeTrue(BuildConfig.M3_FIXTURE && InstrumentationRegistry.getArguments().getString("details") == "true")
+        ActivityScenario.launch(MusicActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val dir = activity.directory
+                val region = dir.country
+                val meta = JSONObject().put("wrapperType", "collection").put("collectionId", 201)
+                    .put("collectionName", "星光漫游").put("artistId", 85).put("artistName", "海盐乐队")
+                    .put("primaryGenreName", "独立音乐").put("releaseDate", "2025-06-21").put("trackCount", 1)
+                val track = JSONObject(meta.toString()).put("wrapperType", "track").put("kind", "song")
+                    .put("trackId", 52).put("trackName", "星光").put("trackTimeMillis", 213000)
+                    .put("trackNumber", 1).put("discNumber", 1).put("composerName", "林海")
+                val term = "星光"
+                fun seed(kind: SearchKind, row: JSONObject) {
+                    dir.engine.rememberFirstPage(term, region, kind, Catalog.searchPage(JSONArray().put(row), region, kind, 0))
+                }
+                seed(SearchKind.SONG, track)
+                seed(SearchKind.ALBUM, meta)
+                seed(SearchKind.ARTIST, meta)
+                val album = Catalog.cards(JSONArray().put(meta), region, SearchKind.ALBUM).single()
+                dir.detailCache.remember(album, Catalog.fromLookup(Catalog.query(album.link, region),
+                    JSONObject().put("results", JSONArray().put(meta).put(track))))
+                dir.editQuery(term)
+                dir.search(record = false)
+            }
+            tap(screen("best-home", "搜索", "打开设置"), "搜索")
+            val open = "查看歌曲《星光》详情"
+            tap(screen("best-overview", "最佳结果", open), open)
+            tap(screen("best-song", "3:33", "2025年6月21日", "所属专辑", "艺人主页"), "所属专辑")
+            val back = "‹ 返回上一级"
+            tap(screen("best-album", "星光漫游", "曲目", back), back)
+            tap(screen("best-back", "3:33", "所属专辑", back), back)
+            screen("best-return", "最佳结果", open)
+            scenario.onActivity {
+                assertFalse(it.directory.nested)
+                assertEquals("星光", it.directory.query)
+                assertEquals(SearchKind.SONG, it.directory.matches.best.first().kind)
+            }
+        }
+    }
+
     @Test fun openLatestAndReturnToArtist() {
         assumeTrue(BuildConfig.M3_FIXTURE && InstrumentationRegistry.getArguments().getString("details") == "true")
         ActivityScenario.launch(MusicActivity::class.java).use { scenario ->

@@ -81,10 +81,15 @@ internal class CatalogSearch(
         }
         currentCoroutineContext().ensureActive()
         val page = result.copy(origin = term)
-        if (offset == 0 && page.message == null && (page.songs.isNotEmpty() || page.cards.isNotEmpty())) {
-            pages[key] = now() to page
-        }
+        if (offset == 0) rememberFirstPage(term, store, kind, page)
         return page
+    }
+
+    internal fun rememberFirstPage(term: String, store: String, kind: SearchKind, page: Results) {
+        require(kind != SearchKind.ALL && kind != SearchKind.LOCAL && !isCatalogLink(term))
+        if (page.message == null && (page.songs.isNotEmpty() || page.cards.isNotEmpty())) {
+            pages[Key(store, term, kind)] = now() to page.copy(origin = term)
+        }
     }
 
     suspend fun overview(term: String, store: String): Results = coroutineScope {
@@ -102,7 +107,8 @@ internal class CatalogSearch(
             groups.values.all { it.songs.isEmpty() && it.cards.isEmpty() } -> "当前地区没有匹配的结果"
             else -> null
         }
-        Results(origin = term, groups = groups, message = message)
+        val best = withContext(Dispatchers.Default) { BestMatches.rank(term, store, groups) }
+        Results(origin = term, groups = groups, message = message, best = best)
     }
 }
 
@@ -110,6 +116,7 @@ internal fun Results.appendPage(next: Results): Results {
     if (next.message != null) return copy(busy = false, message = next.message)
     return copy(
         songs = (songs + next.songs).distinctBy { it.id },
+        profiles = next.profiles + profiles,
         cards = (cards + next.cards).distinctBy { it.id },
         busy = false, message = null, more = next.more && next.nextOffset > nextOffset,
         nextOffset = next.nextOffset

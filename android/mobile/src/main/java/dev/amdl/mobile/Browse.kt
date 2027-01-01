@@ -56,6 +56,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val discovering = page == 1
     val found = if (discovering) dir.discoveryDetail else dir.matches
     val detail = found.detail
+    val summary = if (page == 4 && (detail?.kind == SearchKind.SONG || detail == null && isCatalogLink(term)))
+        found.profiles.values.singleOrNull() else null
     var genre by rememberSaveable(dir.country) { mutableStateOf<String?>(null) }
     val feed = if (discovering) dir.discovery else null
     val selected = genre?.takeIf { feed?.genres?.contains(it) == true }
@@ -63,7 +65,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val back: () -> Unit = if (discovering) dir::leaveDiscoveryDetail else dir::back
     val showCard: (CatalogCard) -> Unit = if (discovering) dir::explore else dir::open
     LaunchedEffect(page, detail, dir.kind) {
-        if (page == 4 || discovering && detail != null) scroll.scrollToItem(0)
+        if ((page == 4 || discovering) && detail != null) scroll.scrollToItem(0)
     }
     val submit = { focus.clearFocus(); dir.search() }
     fun open(song: Song) { song.link?.let { runCatching { browser.openUri(it) } } }
@@ -143,7 +145,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 if (term.isBlank()) SearchLanding(dir, offline.size)
             }
             if (detail != null) TextButton(back) { Text("‹ 返回上一级") }
-            if (detail != null || found.albumInfo != null) DetailHero(found, showCard)
+            if (summary != null) SongSummary(summary, showCard)
+            else if (detail != null || found.albumInfo != null) DetailHero(found, showCard)
             if (!found.more) ResultStatus(found) {
                 if (detail == null) submit()
                 else if (discovering) dir.explore(detail)
@@ -173,12 +176,21 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 if (offline.isEmpty()) Text("导入的音频和已下载的文件会显示在这里。", Modifier.padding(grid.margin), color = dim)
             }
         }
-        fun LazyListScope.tracks(entries: List<Song>, removable: Boolean = false) {
+        fun LazyListScope.tracks(entries: List<Song>, removable: Boolean = false,
+                                 profiles: Map<String, SongProfile> = emptyMap()) {
             itemsIndexed(entries) { i, song ->
-                Row(Modifier.fillMaxWidth().clickable { play(entries, i) }.padding(grid.margin, 7.dp),
+                val profile = profiles[song.id]
+                Row(Modifier.fillMaxWidth().clickable {
+                    if (profile != null) dir.open(profile.card) else play(entries, i)
+                }.padding(grid.margin, 7.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Cover(song, Modifier.size(53.dp), 7.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Title(song) }
+                    if (summary != null) {
+                        Text(if (song.canPlay()) "试听" else "在 Apple Music 打开",
+                            Modifier.weight(1f), color = rose, fontWeight = FontWeight.Medium)
+                    } else {
+                        Cover(song, Modifier.size(53.dp), 7.dp)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Title(song, profile != null) }
+                    }
                     if (song.preview && song.link != null)
                         Action(Icons.Rounded.OpenInNew, "在 Apple Music 打开", 20, dim) { open(song) }
                     if (downloads.shares.linked && song.appleTrackId() != null && !downloads.shares.busy)
@@ -216,6 +228,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 discoverySections(dir, selection, selected, { genre = it }, ::play)
                 selection?.let { tracks(it.songs) }
             } else {
+                if (found.best.isNotEmpty()) item { BestResults(found.best, dir::open) }
                 if (detail == null && showLocal && index != null) {
                     val localOnly = dir.kind == SearchKind.LOCAL
                     if (results.isNotEmpty()) {
@@ -231,10 +244,11 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                             else "没有匹配的本地音乐", Modifier.padding(grid.margin), color = dim)
                     }
                 }
-                found.groups.forEach { (kind, section) ->
+                BestMatches.sections(found.best).forEach { kind ->
+                    val section = found.groups[kind] ?: return@forEach
                     if (section.songs.isNotEmpty()) {
                         item { SearchSection("歌曲", "更多歌曲") { dir.choose(kind) } }
-                        tracks(section.songs.take(4))
+                        tracks(section.songs.take(4), profiles = section.profiles)
                     }
                     if (section.cards.isNotEmpty()) item {
                         SearchSection(kind.title, "更多${kind.title}") { dir.choose(kind) }
@@ -256,7 +270,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                         }
                     }
                 }
-                if (found.songs.isNotEmpty()) item {
+                if (found.songs.isNotEmpty() && summary == null) item {
                     val name = found.collection
                     if (name == null) Heading(when {
                         found.rankedOnly -> "上榜歌曲"
@@ -291,7 +305,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                         }
                     }
                 }
-                tracks(found.songs)
+                tracks(found.songs, profiles = if (summary == null) found.profiles else emptyMap())
                 found.albumInfo?.let { info -> item { AlbumFooter(info, found.rankedOnly, dir, showCard) } }
                 if (found.more) item {
                     if (found.busy || found.message != null) ResultStatus(found, dir::nextPage)
@@ -336,9 +350,10 @@ private fun Feature(song: Song, caption: String, click: () -> Unit) {
 }
 
 @Composable
-fun Title(song: Song) {
+fun Title(song: Song, showDuration: Boolean = false) {
     Text(song.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text((if (!song.preview) "" else if (song.canPlay()) "试听 · " else "仅目录 · ") + song.artist,
+    Text((if (!song.preview) "" else if (song.canPlay()) "试听 · " else "仅目录 · ") +
+        (if (showDuration && song.length > 0) durationLabel(song.length) + " · " else "") + song.artist,
         fontSize = 13.sp, color = LocalContentColor.current.copy(.62f), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 

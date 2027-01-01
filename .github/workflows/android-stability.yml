@@ -1,7 +1,7 @@
 name: Android device and playback checks
 on:
   push:
-    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads, codex/android-m7-settings, codex/android-m8-artwork, codex/android-m9-batches, codex/android-m10-share, codex/android-m11-diagnostics, codex/android-m12-m18, codex/android-m19-stability, codex/android-m20-lyrics-ci, codex/android-m21-search-ci, codex/android-m22-discover-ci, codex/android-m23-details-ci]
+    branches: [codex/android-m4-account-ci, codex/android-m5-playback, codex/android-m6-downloads, codex/android-m7-settings, codex/android-m8-artwork, codex/android-m9-batches, codex/android-m10-share, codex/android-m11-diagnostics, codex/android-m12-m18, codex/android-m19-stability, codex/android-m20-lyrics-ci, codex/android-m21-search-ci, codex/android-m22-discover-ci, codex/android-m23-details-ci, codex/android-m24-best-results-ci]
   workflow_dispatch:
 permissions:
   contents: read
