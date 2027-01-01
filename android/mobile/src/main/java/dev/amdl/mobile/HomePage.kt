@@ -38,7 +38,7 @@ internal fun Recommendations(dir: Directory, local: List<Song>, library: Library
         Text("为你推荐", Modifier.weight(1f), fontSize = grid.sectionSize, fontWeight = FontWeight.Bold)
         if (picks.size > 1) TextButton({ start = (offset + minOf(3, picks.size - 1)) % picks.size }) {
             Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp), tint = rose)
-            Text(" 换一批", color = rose)
+            Text("换一批", Modifier.padding(start = 4.dp), color = rose)
         }
     }
     key(offset) {
