@@ -1,4 +1,5 @@
 """Offline checks. Only for the disposable CI emulator and the fixture package."""
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -406,6 +407,38 @@ def check_account(home):
     shell("input", "keyevent", "4")
 
 
+def check_synced_lyrics():
+    # A synthetic TTML binding for the two-minute local silence.wav fixture.
+    song_id = "download:" + Path(TRACK).name
+    key = hashlib.sha256(song_id.encode()).hexdigest()
+    cues = "".join(f'<p begin="{90+i}s">第 {i} 拍</p>' for i in range(1, 26))
+    sample = ('<tt><body><div><p begin="0s" end="80s">'
+              '<span begin="0s" end="3s">微光</span><span begin="3s" end="60s">穿过海面</span>'
+              '<span role="x-roman">wei guang chuan guo hai mian</span>'
+              '<span role="x-translation">Light across the sea</span></p>'
+              '<p begin="80s">远处的帆</p><p begin="85s">潮水轻拍</p>'
+              '<p begin="90s">又一个清晨</p>' + cues + '</div></body></tt>')
+    Path("fixture/lyrics.ttml").write_text(sample, encoding="utf-8")
+    adb("push", "fixture/lyrics.ttml", "/data/local/tmp/lyrics.ttml")
+    shell("run-as", APP, "mkdir", "-p", "files/lyrics")
+    shell(f"cat /data/local/tmp/lyrics.ttml | run-as {APP} dd of=files/lyrics/{key}.lrc")
+    tap(screen("lyrics-player", "暂停", "歌词"), "暂停")
+    tap(screen("lyrics-paused", "播放", "歌词"), "歌词")
+    labels = screen("lyrics-synced", "微光穿过海面", "Light across the sea",
+                    "wei guang chuan guo hai mian", "歌词设置", "远处的帆")
+    tap(labels, "歌词设置")
+    tap(screen("lyrics-options", "显示译文", "显示注音", "逐字扫光", "完成"), "显示译文")
+    tap(screen("lyrics-options-off", "完成"), "完成")
+    screen("lyrics-original", "微光穿过海面", "wei guang chuan guo hai mian",
+           absent=("Light across the sea",))
+    shell("input", "swipe", "345", "620", "345", "265", "480")
+    tap(screen("lyrics-browse", "回到当前行"), "回到当前行")
+    time.sleep(1)
+    tap(screen("lyrics-follow", "远处的帆", absent=("回到当前行",)), "远处的帆")
+    screen("lyrics-seek", "1:20", "播放", "远处的帆")
+    passed("TTML pronunciation, translation switch, manual browse, resume following and seek to 80 seconds")
+
+
 def check_playback():
     local = screen("local", "下载的音乐", "导入音乐")
     tap(local, "下载的音乐")
@@ -427,6 +460,7 @@ def check_playback():
         shell("wm", "size", "720x1560")
         time.sleep(1)
 
+    check_synced_lyrics()
     shell("am", "force-stop", APP)
     launch(cold=True)
     home = screen("restarted", "最近播放", "资料库", absent=("暂停",))

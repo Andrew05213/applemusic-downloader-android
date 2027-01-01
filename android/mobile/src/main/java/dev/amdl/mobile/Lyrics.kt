@@ -5,42 +5,26 @@ import android.net.Uri
 import android.util.AtomicFile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal data class Lyric(val ms: Int, val text: String, val words: List<Pair<Int, Int>>) {
-    // Plain LRC has no word timings: highlight the whole line, never invent a speed.
-    fun highlight(now: Int): Int = when {
-        now < ms -> 0
-        words.isEmpty() -> text.length
-        else -> words.lastOrNull { it.first <= now }?.second ?: 0
-    }
-}
 
 internal object Lrc {
     private const val LIMIT = 256 * 1024
@@ -84,12 +68,14 @@ internal object Lrc {
             val body = line.substring(start).trim()
             val plain = StringBuilder()
             val words = mutableListOf<Pair<Int, Int>>()
+            val ends = mutableListOf<Int?>()
             var at = 0
             var previous = times.first()
             for (tag in marker.findAll(body)) {
                 if (tag.range.first > at) {
                     plain.append(body, at, tag.range.first)
                     words.add(previous to plain.length)
+                    ends.add(tag.millis())
                 }
                 previous = tag.millis()
                 at = tag.range.last + 1
@@ -100,16 +86,14 @@ internal object Lrc {
             val content = plain.toString()
             for (time in times) {
                 require(rows.size < MAX_LINES) { "歌词时间点超过 2,000 个" }
-                rows.add(Lyric((time - shift).coerceAtLeast(0), content, words.map { (ms, end) ->
-                    (ms + time - times.first() - shift).coerceAtLeast(0) to end
-                }))
+                fun adjusted(ms: Int) = (ms + time - times.first() - shift).coerceAtLeast(0)
+                rows.add(Lyric((time - shift).coerceAtLeast(0), content,
+                    words.map { (ms, end) -> adjusted(ms) to end },
+                    ends.map { it?.let(::adjusted) }))
             }
         }
         require(rows.isNotEmpty()) { "没有找到带时间戳的 LRC 歌词" }
-        return rows.groupBy { it.ms }.toSortedMap().map { (ms, group) ->
-            if (group.size == 1) group.first()
-            else Lyric(ms, group.take(3).joinToString("\n") { it.text }, emptyList())
-        }
+        return mergeLyricRows(rows)
     }
 }
 
@@ -160,7 +144,11 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
         val prefs = remember { context.getSharedPreferences("lyric-timing", 0) }
         val key = remember { lyricFile(context, song.id).baseFile.name }
         var shift by remember { mutableIntStateOf(prefs.getInt(key, 0)) }
-        var options by remember { mutableStateOf(false) }
+        var options by rememberSaveable { mutableStateOf(false) }
+        var browsing by remember { mutableStateOf(false) }
+        var sweep by remember { mutableStateOf(prefs.getBoolean("sweep", true)) }
+        var translations by remember { mutableStateOf(prefs.getBoolean("translations", true)) }
+        var pronunciation by remember { mutableStateOf(prefs.getBoolean("pronunciation", true)) }
         var link by remember { mutableStateOf("") }
         var original by remember { mutableStateOf(false) }
         var format by remember { mutableStateOf("lrc") }
@@ -182,6 +170,7 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
             try {
                 val bytes = online?.let { withContext(Dispatchers.IO) { TimedText.fetch(it, song) } }
                 lines = load(context, song.id, uri, bytes)
+                browsing = false
                 if (lines.isNotEmpty()) format = withContext(Dispatchers.IO) {
                     val raw = lyricFile(context, song.id).openRead().use(Lrc::read)
                     if (raw.decodeToString().removePrefix("\uFEFF").trimStart().startsWith("<")) "ttml" else "lrc"
@@ -201,18 +190,41 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
             if (lines.isNotEmpty()) Box(Modifier.weight(1f)) {
-                SyncedLyrics(lines, position + shift / 1000f) { seek((it - shift / 1000f).coerceAtLeast(0f)) }
+                key(lines) {
+                    SyncedLyrics(lines, (position * 1000).roundToInt() + shift, sweep, translations, pronunciation,
+                        browsing, { browsing = it }) { seek(lyricSeekSeconds(it, shift)) }
+                }
             }
             error?.let { Text(it, color = Color.White.copy(.8f), fontSize = 13.sp) }
             if (busy) Text("正在读取歌词…", color = Color.White.copy(.7f))
             else Row {
-                TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
+                if (browsing) {
+                    FilledTonalButton({ browsing = false }) { Text("回到当前行") }
+                } else TextButton(onClick = { picker.launch(arrayOf("*/*")) }) {
                     Text(if (lines.isEmpty()) "选择 LRC 歌词" else "更换歌词", color = Color.White.copy(.8f))
                 }
-                TextButton({ options = true }) { Text("TTML · 在线与导出", color = Color.White) }
+                TextButton({ options = true }) {
+                    Text(if (lines.isEmpty()) "TTML · 在线与导出" else "歌词设置", color = Color.White)
+                }
             }
             if (options) AlertDialog(onDismissRequest = { options = false }, title = { Text("歌词设置") }, text = {
                 Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    if (lines.isNotEmpty()) {
+                        LyricOption("逐字扫光", sweep) {
+                            sweep = it
+                            prefs.edit().putBoolean("sweep", it).apply()
+                        }
+                        LyricOption("显示译文", translations) {
+                            translations = it
+                            prefs.edit().putBoolean("translations", it).apply()
+                        }
+                        LyricOption("显示注音", pronunciation) {
+                            pronunciation = it
+                            prefs.edit().putBoolean("pronunciation", it).apply()
+                        }
+                        Text("显示偏好对所有歌曲生效。译文和注音来自歌词文件。", style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                    }
                     TextButton({ options = false; picker.launch(arrayOf("*/*")) }) { Text("导入 TTML / LRC") }
                     OutlinedTextField(link, { link = it.take(4096) }, label = { Text("授权的 HTTPS 歌词地址") })
                     Text("链接直读歌词。以 / 结尾时，会向该服务发送歌名和艺人进行匹配。", style = MaterialTheme.typography.bodySmall)
@@ -223,7 +235,11 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
                         scope.launch { read(null, address) }
                     }, enabled = link.isNotBlank()) { Text("获取并缓存") }
                     if (lines.isNotEmpty()) {
-                        Text("歌词提前 $shift ms")
+                        Text(when {
+                            shift < 0 -> "歌词延后 ${-shift} ms"
+                            shift > 0 -> "歌词提前 $shift ms"
+                            else -> "歌词时间偏移 0 ms"
+                        })
                         Row {
                             for (step in listOf(-100, 0, 100)) TextButton({
                                 shift = if (step == 0) 0 else (shift + step).coerceIn(-30000, 30000)
@@ -242,56 +258,10 @@ fun Lyrics(song: Song, position: Float, seek: (Float) -> Unit) {
 }
 
 @Composable
-private fun SyncedLyrics(lines: List<Lyric>, position: Float, seek: (Float) -> Unit) {
-    val now = (position * 1000).roundToInt()
-    val found = lines.binarySearchBy(now) { it.ms }
-    val line = if (found < 0) (-found - 2).coerceAtLeast(0) else found
-    val cursor = remember(lines) { Animatable(line.toFloat()) }
-    LaunchedEffect(cursor, line) {
-        if (abs(cursor.value - line) > 3) cursor.snapTo(line.toFloat())
-        else cursor.animateTo(line.toFloat(), tween(420, easing = FastOutSlowInEasing))
-    }
-    val current = cursor.value
-    val first = (line - 5).coerceAtLeast(0)
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val style = LocalAppearance.current
-        val font = (maxWidth.value / 12f).coerceIn(21f, 32f).sp * style.lyricSize.scale
-        val gap = (maxHeight / 20).coerceIn(10.dp, 24.dp) * if (style.looseLines) 1.6f else 1f
-        Layout(content = {
-            for (i in first..minOf(line + 5, lines.lastIndex)) key(i) {
-                val distance = abs(current - i)
-                val focus = (1f - distance).coerceIn(0f, 1f)
-                val row = lines[i]
-                val end = if (i == line) row.highlight(now) else 0
-                val rich = remember(row, end) {
-                    buildAnnotatedString {
-                        append(row.text)
-                        if (end > 0) addStyle(SpanStyle(color = Color.White), 0, end)
-                    }
-                }
-                Text(rich, Modifier.graphicsLayer {
-                    alpha = (1f - distance * .215f).coerceIn(0f, 1f)
-                    scaleX = .93f + .07f * focus
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0f, .5f)
-                }.blur(if (style.lyricBlur) (distance - 1).coerceIn(0f, 2f).dp else 0.dp)
-                    .clickable { seek(row.ms / 1000f) },
-                    color = Color.White.copy(.67f), fontSize = font,
-                    lineHeight = font * 1.25f, fontWeight = FontWeight.Bold)
-            }
-        }) { children, bounds ->
-            val rows = children.map { it.measure(bounds.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)) }
-            val spacing = gap.roundToPx()
-            val offsets = rows.runningFold(0) { y, row -> y + row.height + spacing }
-            val centers = rows.mapIndexed { i, row -> offsets[i] + row.height / 2f }
-            val progress = (current - first).coerceIn(0f, rows.lastIndex.toFloat())
-            val index = progress.toInt()
-            val anchor = centers[index] + (centers.getOrElse(index + 1) { centers[index] } - centers[index]) * (progress - index)
-            layout(bounds.maxWidth, bounds.maxHeight) {
-                rows.forEachIndexed { i, row ->
-                    row.placeRelative(0, (bounds.maxHeight * .46f - anchor + offsets[i]).roundToInt())
-                }
-            }
-        }
+private fun LyricOption(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch, onValueChange = change)
+        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(enabled, null, colors = SwitchDefaults.colors(checkedTrackColor = rose, checkedThumbColor = Color.White))
     }
 }

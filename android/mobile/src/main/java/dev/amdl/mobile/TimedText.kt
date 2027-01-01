@@ -36,9 +36,17 @@ internal object TimedText {
             var line = -1
             var time = -1
             var word = -1
+            var wordDepth = -1
+            var wordEnd: Int? = null
+            var lineEnd: Int? = null
+            val stops = mutableListOf<Int?>()
+            fun until(a: Attributes, start: Int) = millis(a.getValue("end"))
+                ?: millis(a.getValue("dur"))?.let { if (start >= 0) start + it else null }
             val main = StringBuilder()
             val secondary = StringBuilder()
             var auxiliary = -1
+            val roman = StringBuilder()
+            var annotation = secondary
             val points = mutableListOf<Pair<Int, Int>>()
             override fun resolveEntity(publicId: String?, systemId: String?) = throw IllegalArgumentException()
             override fun startElement(uri: String, local: String, q: String, a: Attributes) {
@@ -47,37 +55,53 @@ internal object TimedText {
                     require(line < 0)
                     line = depth
                     time = millis(a.getValue("begin")) ?: -1
+                    lineEnd = until(a, time)
+                    stops.clear()
                     main.clear()
                     secondary.clear()
+                    roman.clear()
                     points.clear()
                 } else if (line > 0 && local == "span") {
                     val role = (0 until a.length).firstOrNull { a.getLocalName(it) == "role" }?.let { a.getValue(it) }.orEmpty()
                     if (auxiliary < 0 && (role.contains("translation") || role.contains("roman"))) {
                         auxiliary = depth
-                        secondary.append('\n')
+                        annotation = if (role.contains("roman")) roman else secondary
+                        annotation.append('\n')
                     }
-                    if (auxiliary < 0) {
-                        word = millis(a.getValue("begin")) ?: -1
+                    if (auxiliary < 0 && wordDepth < 0) {
+                        val start = millis(a.getValue("begin")) ?: return
+                        word = start
+                        wordDepth = depth
+                        wordEnd = until(a, word)
                         if (time < 0) time = word
                     }
                 }
             }
             override fun characters(ch: CharArray, offset: Int, length: Int) {
                 if (line < 0) return
-                val out = if (auxiliary < 0) main else secondary
-                out.append(ch, offset, length)
-                require(main.length + secondary.length <= 1024)
+                val out = if (auxiliary < 0) main else annotation
+                // Indentation in pretty-printed XML is not a translation line.
+                val value = String(ch, offset, length)
+                if ('\n' in value || '\r' in value) out.append(value.trim().replace(Regex("""\s+"""), " "))
+                else out.append(value)
+                require(main.length + secondary.length + roman.length <= 1024)
             }
             override fun endElement(uri: String, local: String, q: String) {
-                if (local == "span" && word >= 0 && auxiliary < 0) {
-                    points.add(word to main.length)
+                if (depth == wordDepth) {
+                    if (main.length > (points.lastOrNull()?.second ?: 0)) {
+                        points.add(word to main.length)
+                        stops.add(wordEnd)
+                    }
+                    wordDepth = -1
                     word = -1
                 }
                 if (depth == auxiliary) auxiliary = -1
                 if (depth == line) {
                     if (time >= 0 && main.isNotBlank()) {
                         require(rows.size < 2000)
-                        rows += Lyric(time, main.toString() + secondary, points.toList())
+                        val extra = secondary.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        val text = (listOf(main.toString()) + extra).joinToString("\n")
+                        rows += Lyric(time, text, points.toList(), stops.toList(), lineEnd, roman.toString().trim())
                     }
                     line = -1
                     word = -1
@@ -87,7 +111,7 @@ internal object TimedText {
         }
         parser.parse(InputSource(StringReader(xml)), handler)
         require(rows.isNotEmpty())
-        return rows.sortedBy { it.ms }
+        return mergeLyricRows(rows)
     }
 
     private fun millis(value: String?): Int? {
@@ -112,15 +136,23 @@ internal object TimedText {
         }
         return lines.joinToString("\n") { line ->
             buildString {
-                append("[${stamp(line.ms)}]")
+                val tag = "[${stamp(line.ms)}]"
+                append(tag)
                 var from = 0
-                for ((ms, end) in line.words) {
+                for ((i, point) in line.words.withIndex()) {
+                    val (ms, end) = point
                     append("<${stamp(ms)}>")
-                    append(line.text.substring(from, end))
+                    append(line.primary.substring(from, end))
+                    val stop = line.ends.getOrNull(i) ?: line.endMs?.takeIf { i == line.words.lastIndex }
+                    val next = line.words.getOrNull(i + 1)?.first
+                    if (stop != null && stop > ms && (next == null || stop < next)) append("<${stamp(stop)}>")
                     from = end
                 }
-                append(line.text.substring(from))
-            }.replace(Regex("""[\r\n]+"""), " / ")
+                append(line.primary.substring(from))
+                for (extra in line.secondary.lines() + line.pronunciation.lines()) {
+                    if (extra.isNotBlank()) append("\n$tag$extra")
+                }
+            }
         }
     }
 }
