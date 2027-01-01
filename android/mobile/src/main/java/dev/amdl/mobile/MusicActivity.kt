@@ -196,12 +196,20 @@ private fun Music(dir: Directory, lib: Library, downloads: Downloads, audio: Pla
         }
         return
     }
-    val scroll = lists[page]
+    val discoveringDetail = page == 1 && dir.discoveryDetail.detail != null
+    val scroll = if (discoveringDetail) rememberLazyListState() else lists[page]
     val compact by remember(scroll) {
         derivedStateOf { scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 100 }
     }
     val song = audio.current
-    BackHandler(open || page != 0) { if (open) expand(false) else if (page == 4 && dir.nested) dir.back() else page = 0 }
+    BackHandler(open || page != 0) {
+        when {
+            open -> expand(false)
+            discoveringDetail -> dir.leaveDiscoveryDetail()
+            page == 4 && dir.nested -> dir.back()
+            else -> page = 0
+        }
+    }
     val background = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxSize().background(background)) {
         if (page == 3) Box(Modifier.fillMaxWidth().height(360.dp).background(

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
@@ -52,9 +53,17 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     val history = lib.history
     val charts = dir.charts.songs
     val wrapperReady = WrapperLiteRuntime.ready
-    val detail = dir.matches.detail
+    val discovering = page == 1
+    val found = if (discovering) dir.discoveryDetail else dir.matches
+    val detail = found.detail
+    var genre by rememberSaveable(dir.country) { mutableStateOf<String?>(null) }
+    val feed = if (discovering) dir.discovery else null
+    val selected = genre?.takeIf { feed?.genres?.contains(it) == true }
+    val selection = remember(feed, selected) { feed?.filtered(selected) }
+    val back: () -> Unit = if (discovering) dir::leaveDiscoveryDetail else dir::back
+    val showCard: (CatalogCard) -> Unit = if (discovering) dir::explore else dir::open
     LaunchedEffect(page, detail, dir.kind) {
-        if (page == 4) scroll.scrollToItem(0)
+        if (page == 4 || discovering && detail != null) scroll.scrollToItem(0)
     }
     val submit = { focus.clearFocus(); dir.search() }
     fun open(song: Song) { song.link?.let { runCatching { browser.openUri(it) } } }
@@ -101,13 +110,13 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             }
             return@LazyColumn
         }
-        if (page < 2) {
-            val hero = if (page == 0) history.ifEmpty { offline }.ifEmpty { charts } else charts
+        if (page == 0) {
+            val hero = history.ifEmpty { offline }.ifEmpty { charts }
             if (hero.isNotEmpty()) item {
-                Feature(hero.first(), if (page == 0 && history.isNotEmpty()) "上次播放" else
+                Feature(hero.first(), if (history.isNotEmpty()) "上次播放" else
                     if (hero.first().preview) "本区热门" else "本地音乐") { play(hero, 0) }
             }
-            if (page == 0 && history.isNotEmpty()) {
+            if (history.isNotEmpty()) {
                 item { Heading("最近播放") }
                 item {
                     LazyRow(contentPadding = PaddingValues(horizontal = grid.margin),
@@ -122,17 +131,19 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     }
                 }
             }
-            if (page == 0 && history.isEmpty()) item {
+            if (history.isEmpty()) item {
                 TextButton(onClick = { navigate(2) }, Modifier.padding(horizontal = 10.dp)) { Text("从资料库导入音乐 ›") }
             }
-            item { Heading(if (page == 0) "热门歌曲" else "本区热播榜") }
+            item { Heading("热门歌曲") }
             item { ResultStatus(dir.charts, dir::refresh) }
         }
-        if (page == 4) item {
-            SearchControls(dir, submit)
-            if (term.isBlank() && detail == null) SearchLanding(dir, offline.size)
+        if (page == 4 || discovering && detail != null) item {
+            if (!discovering) {
+                SearchControls(dir, submit)
+                if (term.isBlank() && detail == null) SearchLanding(dir, offline.size)
+            }
             if (detail != null) {
-                TextButton(dir::back) { Text("‹ 返回上一级") }
+                TextButton(back) { Text("‹ 返回上一级") }
                 Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin)
                     .background(Brush.horizontalGradient(listOf(rose.copy(.16f), rose.copy(.03f))),
                         RoundedCornerShape(24.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -143,8 +154,10 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     }
                 }
             }
-            if (!dir.matches.more) ResultStatus(dir.matches) {
-                if (detail != null) { dir.back(); dir.open(detail) } else submit()
+            if (!found.more) ResultStatus(found) {
+                if (detail == null) submit()
+                else if (discovering) dir.explore(detail)
+                else { dir.back(); dir.open(detail) }
             }
         }
         if (page == 2) {
@@ -203,15 +216,16 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
         }
         when (page) {
             0 -> tracks(charts.take(8))
-            1 -> tracks(charts)
             2 -> {
                 tracks(offline, true)
                 item { Heading("喜爱的歌曲") }
                 if (lib.favorites.isEmpty()) item { Text("点亮播放页的星标即可收藏", Modifier.padding(grid.margin), color = dim) }
                 tracks(lib.favorites)
             }
-            4 -> {
-                val found = dir.matches
+            1, 4 -> if (discovering && detail == null) {
+                discoverySections(dir, selection, selected, { genre = it }, ::play)
+                selection?.let { tracks(it.songs) }
+            } else {
                 if (detail == null && showLocal && index != null) {
                     val localOnly = dir.kind == SearchKind.LOCAL
                     if (results.isNotEmpty()) {
@@ -240,7 +254,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 if (found.cards.isNotEmpty()) {
                     if (detail != null) item { Heading("专辑 · ${found.cards.size}") }
                     items(found.cards) { card ->
-                        Row(Modifier.fillMaxWidth().clickable { dir.open(card) }.padding(grid.margin, 7.dp),
+                        Row(Modifier.fillMaxWidth().clickable { showCard(card) }.padding(grid.margin, 7.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             CatalogArt(card, 60)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -337,10 +351,14 @@ fun Heading(text: String) {
 @Composable
 private fun CatalogArt(card: CatalogCard, size: Int) {
     val artist = card.kind == SearchKind.ARTIST
+    val hue = (card.id.hashCode() and 0xffff) % 360
+    val tint = Color.hsv(hue.toFloat(), .59f, .8f)
     Box(Modifier.size(size.dp).clip(if (artist) CircleShape else RoundedCornerShape(12.dp))
-        .background(rose.copy(.1f)), contentAlignment = Alignment.Center) {
-        Icon(if (artist) Icons.Rounded.Person else Icons.Rounded.Album, null, tint = rose)
-        if (card.art != null) coil.compose.AsyncImage(card.art, null, Modifier.fillMaxSize())
+        .background(Brush.linearGradient(listOf(tint, Color(0xff342038)))), contentAlignment = Alignment.Center) {
+        Icon(if (artist) Icons.Rounded.Person else Icons.Rounded.Album, null,
+            Modifier.fillMaxSize(.46f), tint = Color.White.copy(.74f))
+        if (card.art != null) coil.compose.AsyncImage(card.art, null, Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }
 }
 
@@ -357,7 +375,7 @@ private fun SearchSection(title: String, action: String?, click: () -> Unit) {
 }
 
 @Composable
-private fun CatalogStrip(cards: List<CatalogCard>, open: (CatalogCard) -> Unit) {
+internal fun CatalogStrip(cards: List<CatalogCard>, open: (CatalogCard) -> Unit) {
     val side = Grid.current.tile.value.toInt()
     LazyRow(contentPadding = PaddingValues(horizontal = Grid.current.margin),
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {

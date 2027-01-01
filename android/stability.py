@@ -657,6 +657,30 @@ def check_shares():
         raise RuntimeError("Shared collection download test failed; see shares.txt")
 
 
+def check_discovery():
+    shell("am", "force-stop", APP)
+    result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.DiscoveryIntegrationTest",
+                   "-e", "seedDiscovery", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=120)
+    (OUT / "discovery.txt").write_text(result)
+    if not re.search(r"^OK \(1 test\)$", result, re.MULTILINE):
+        raise RuntimeError("Discovery cache test failed; see discovery.txt")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("discovery-home", "新发现", "打开设置"), "新发现")
+    saved = "刷新失败，仍显示上次的榜单"
+    tap(screen("discovery-start", "本区热播榜", "全部风格", "午后列车", "上榜专辑", "电子", saved), "电子")
+    tap(screen("discovery-filter", "海边散步", "晚风电台", "热播 · #2",
+               absent=("午后列车", "晴天手记")), "晚风电台")
+    screen("discovery-album", "‹ 返回上一级", "晚风电台", "完整资料暂不可用，仅显示本区上榜歌曲",
+           "海边散步", absent=("星河漫游",))
+    shell("input", "keyevent", "4")
+    tap(screen("discovery-back", "刷新榜单", "海边散步", "晚风电台", absent=("午后列车",)), "刷新榜单")
+    screen("discovery-retry", saved, "海边散步", "晚风电台", absent=("午后列车",))
+    shell("input", "swipe", "342", "1160", "342", "345", "450")
+    screen("discovery-songs", "榜上艺人", "榜单歌曲", "星河漫游", absent=("午后列车",))
+    passed("Discovery snapshot, original ranks, genre shelves, partial album, back navigation and failed refresh")
+
+
 def check_search():
     shell("am", "force-stop", APP)
     result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.SearchIntegrationTest",
@@ -772,6 +796,7 @@ def main():
         check_device()
         check_unlink()
         check_search()
+        check_discovery()
         check_events()
     except Exception:
         try:

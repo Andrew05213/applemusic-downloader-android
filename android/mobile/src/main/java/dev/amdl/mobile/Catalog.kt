@@ -219,20 +219,25 @@ object Catalog {
         }, cards = cards(albums, store, SearchKind.ALBUM))
     }
 
-    suspend fun discover(country: String): List<Song> = withContext(Dispatchers.IO) {
+    internal suspend fun discover(country: String): DiscoveryFeed = withContext(Dispatchers.IO) {
         val store = region(country)
         val chart = parseChart(store, get("https://rss.marketingtools.apple.com/api/v2/$store/music/most-played/25/songs.json"))
         if (chart.isEmpty()) throw Failure("该地区暂无热门歌曲")
         // The feed has ranking, but no samples. Enrich it with one ID lookup in the same region.
         val request = Query(store, lookup(store, chart.joinToString(",") { it.id.substringAfterLast(':') }))
-        val details = try {
-            parse(request, get(request.url)).associateBy { it.id }
+        val response = try {
+            get(request.url)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: IOException) {
-            emptyMap()
+            null
         }
-        chart.map { row -> details[row.id] ?: row }
+        val rows = response?.optJSONArray("results")
+        val details = if (response != null && rows != null) parse(request, response).associateBy { it.id }
+            else emptyMap()
+        val ranked = chart.map { row -> details[row.id] ?: row }
+        DiscoveryFeed.build(store, ranked, rows ?: JSONArray(), System.currentTimeMillis(),
+            partial = chart.none { it.id in details })
     }
 
     private fun allowed(url: String, validHost: (String) -> Boolean): Boolean {

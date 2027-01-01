@@ -66,6 +66,15 @@ class Directory(app: Application) : AndroidViewModel(app) {
         kind = SearchKind.ALL
         search()
     }
+    private val snapshots = DiscoveryStore(app.cacheDir)
+    internal var discovery by mutableStateOf<DiscoveryFeed?>(null)
+        private set
+    internal var savedChart by mutableStateOf(false)
+        private set
+    internal var discoveryDetail by mutableStateOf(Results())
+        private set
+    private val discoveryStack = ArrayDeque<Results>()
+    private var detailJob: Job? = null
     var charts by mutableStateOf(Results())
         private set
     var matches by mutableStateOf(Results())
@@ -77,6 +86,9 @@ class Directory(app: Application) : AndroidViewModel(app) {
 
     fun region(value: String) {
         if (country == value) return
+        detailJob?.cancel()
+        discoveryStack.clear()
+        discoveryDetail = Results()
         country = value
         prefs.edit().putString("country", value).apply()
         recent = readRecent()
@@ -87,8 +99,33 @@ class Directory(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         chartJob?.cancel()
         val region = country
-        charts = Results(busy = true)
-        chartJob = viewModelScope.launch { charts = fetch { Results(Catalog.discover(region)) } }
+        discovery = discovery?.takeIf { it.store == region }
+        if (discovery == null) savedChart = false
+        charts = Results(discovery?.songs.orEmpty(), busy = true)
+        chartJob = viewModelScope.launch {
+            if (discovery == null) snapshots.read(region)?.let { cached ->
+                ensureActive()
+                discovery = cached
+                savedChart = true
+                charts = Results(cached.songs, busy = true)
+            }
+            val result = fetch {
+                val fresh = Catalog.discover(region)
+                ensureActive()
+                discovery = fresh
+                savedChart = false
+                Results(fresh.songs)
+            }
+            ensureActive()
+            val feed = discovery
+            charts = when {
+                feed == null -> result
+                result.message != null -> Results(feed.songs, message = "刷新失败，仍显示上次的榜单")
+                feed.partial -> result.copy(message = "已载入歌曲榜，专辑和艺人资料暂不可用")
+                else -> result
+            }
+            if (feed != null && result.message == null && !feed.partial) snapshots.save(feed)
+        }
     }
 
     var kind by mutableStateOf(SearchKind.ALL)
@@ -116,14 +153,35 @@ class Directory(app: Application) : AndroidViewModel(app) {
         searchJob?.cancel()
         stack.addLast(matches.copy(busy = false))
         matches = Results(busy = true, detail = card)
-        searchJob = viewModelScope.launch {
-            val result = cache[card.link] ?: fetch {
-                if (card.kind == SearchKind.ARTIST) Catalog.artist(card)
-                else Catalog.search(card.link, card.region).copy(origin = card.link)
-            }
-            if (result.message == null) cache[card.link] = result
-            matches = result.copy(detail = card)
+        searchJob = viewModelScope.launch { matches = loadCard(card) }
+    }
+
+    private suspend fun loadCard(card: CatalogCard): Results {
+        val result = cache[card.link] ?: fetch {
+            if (card.kind == SearchKind.ARTIST) Catalog.artist(card)
+            else Catalog.search(card.link, card.region).copy(origin = card.link)
         }
+        currentCoroutineContext().ensureActive()
+        if (result.message == null) cache[card.link] = result
+        return result.copy(detail = card)
+    }
+
+    internal fun explore(card: CatalogCard) {
+        if (card.region != country) return
+        detailJob?.cancel()
+        if (discoveryDetail.detail != card) discoveryStack.addLast(discoveryDetail.copy(busy = false))
+        discoveryDetail = Results(busy = true, detail = card)
+        detailJob = viewModelScope.launch {
+            val result = loadCard(card)
+            val fallback = if (result.message != null) discovery?.rankedSongs(card).orEmpty() else emptyList()
+            discoveryDetail = if (fallback.isEmpty()) result else result.copy(
+                songs = fallback, message = "完整资料暂不可用，仅显示本区上榜歌曲")
+        }
+    }
+
+    internal fun leaveDiscoveryDetail() {
+        detailJob?.cancel()
+        discoveryDetail = discoveryStack.removeLastOrNull() ?: Results()
     }
 
     fun nextPage() {
