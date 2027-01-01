@@ -38,6 +38,7 @@ class CatalogDetailsTest {
             .put(album(12, "2022-11-01")).put(track())
         val works = artistWorks(rows, artist)
         assertEquals(listOf("13", "12", "11"), works.map { it.id })
+        assertEquals("2025年 · 1 首", works.first().subtitle)
         assertNull(works.last().released)
         assertNull(releaseDate("2024-01-01x"))
         assertNull(releaseDate("unknown"))

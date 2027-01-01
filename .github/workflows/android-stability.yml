@@ -95,10 +95,15 @@ jobs:
           sdkmanager 'emulator' "$image"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n stability -k "$image" -p "$ANDROID_AVD_HOME/stability.avd"
-          if [[ "$PROFILE" == compat ]]; then
+          if [[ "$PROFILE" == compat || "$API" == 34 ]]; then
             config="$ANDROID_AVD_HOME/stability.avd/config.ini"
             sed -i -E '/^hw\.lcd\.(width|height|density)\s*=/d' "$config"
-            printf '\nhw.lcd.width=720\nhw.lcd.height=1280\nhw.lcd.density=340\n' >> "$config"
+            if [[ "$PROFILE" == compat ]]; then
+              printf '\nhw.lcd.width=720\nhw.lcd.height=1280\nhw.lcd.density=340\n' >> "$config"
+            else
+              # Match the portrait test size before the tablet/phone transitions.
+              printf '\nhw.lcd.width=720\nhw.lcd.height=1560\nhw.lcd.density=280\n' >> "$config"
+            fi
           fi
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx stability
           df -h "$HOME"
@@ -109,7 +114,9 @@ jobs:
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check
           adb start-server
-          nohup "$ANDROID_HOME/emulator/emulator" -avd stability -no-window -no-audio -no-snapshot \
+          graphics=()
+          if [[ "$API" == 34 ]]; then graphics=(-feature -Vulkan); fi
+          nohup "$ANDROID_HOME/emulator/emulator" "${graphics[@]}" -avd stability -no-window -no-audio -no-snapshot \
             -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
           pid=$!
           for n in {1..70}; do
@@ -122,6 +129,13 @@ jobs:
       - name: Run offline ${{ matrix.profile }} checks on Android API ${{ matrix.label }}
         timeout-minutes: 16
         run: python3 -u android/stability.py
+      - name: Collect emulator diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p evidence
+          tail -120 "$RUNNER_TEMP/boot.log" > evidence/emulator.log || true
+          timeout 8 adb devices -l > evidence/adb-state.txt || true
+          free -m > evidence/host-memory.txt
       - name: Collect evidence
         if: always()
         uses: actions/upload-artifact@v6

@@ -65,7 +65,13 @@ internal fun artistWorks(rows: JSONArray, artist: CatalogCard): List<CatalogCard
         val raw = rows.optJSONObject(i) ?: continue
         if (raw.optString("artistId") == artist.id && raw.optString("wrapperType") == "collection") albums.put(raw)
     }
-    return Catalog.cards(albums, artist.region, SearchKind.ALBUM).sortedByDescending { it.released }
+    val counts = (0 until albums.length()).map { albums.getJSONObject(it) }.asReversed()
+        .associate { it.optString("collectionId") to it.optInt("trackCount") }
+    return Catalog.cards(albums, artist.region, SearchKind.ALBUM).sortedByDescending { it.released }.map { card ->
+        val facts = listOfNotNull(card.released?.let { "${it.year}年" },
+            counts[card.id]?.takeIf { it > 0 }?.let { "$it 首" })
+        card.copy(subtitle = facts.joinToString(" · "))
+    }
 }
 
 internal fun DiscoveryFeed.partialDetails(card: CatalogCard, failure: Results): Results {

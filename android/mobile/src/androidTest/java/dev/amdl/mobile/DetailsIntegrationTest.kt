@@ -85,7 +85,7 @@ class DetailsIntegrationTest {
                 dir.explore(artist)
             }
             tap(screen("home", "新发现", "打开设置"), "新发现")
-            tap(screen("artist", "最新发布", "2025年6月21日", "夏日来信", "其他专辑"), "夏日来信")
+            tap(screen("artist", "最新发布", "2025年6月21日", "夏日来信", "其他专辑", "2024年 · 3 首"), "夏日来信")
             val album = screen("album", "夏日来信", "独立音乐 · 2025年6月21日 · 3 首 · 10 分 30 秒",
                 "海盐乐队", "潮声", "曲目")
             tap(album, "海盐乐队")
