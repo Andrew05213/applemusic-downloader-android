@@ -43,17 +43,19 @@ internal data class Appearance(
     val motion: Boolean = true
 ) {
     companion object {
-        fun read(prefs: SharedPreferences) = Appearance(
-            ThemeMode.load(prefs.getString("theme", null),
-                if (prefs.contains("dark")) prefs.getBoolean("dark", false) else null),
-            prefs.getBoolean("compactDock", true),
-            LyricSize.entries.find { it.name == prefs.getString("lyricSize", null) } ?: LyricSize.NORMAL,
-            prefs.getBoolean("lyricBlur", true),
-            prefs.getBoolean("looseLines", false),
-            prefs.getBoolean("motion", true)
+        fun read(prefs: SharedPreferences) = from(prefs.all)
+        internal fun from(values: Map<String, *>) = Appearance(
+            ThemeMode.load(values["theme"] as? String, values["dark"] as? Boolean),
+            values["compactDock"] as? Boolean ?: true,
+            LyricSize.entries.find { it.name == values["lyricSize"] } ?: LyricSize.NORMAL,
+            values["lyricBlur"] as? Boolean ?: true,
+            values["looseLines"] as? Boolean ?: false,
+            values["motion"] as? Boolean ?: true
         )
     }
 }
+
+internal fun SharedPreferences.savedCoverLimit() = CoverLimit.read(all["coverMiB"] as? Int ?: 0)
 
 internal val LocalAppearance = compositionLocalOf { Appearance() }
 
@@ -63,7 +65,7 @@ internal class AppSettings(app: Application) : AndroidViewModel(app) {
     var appearance by mutableStateOf(Appearance.read(prefs))
         private set
     val initialCoverLimit = (app as MusicApplication).initialCoverLimit
-    var coverLimit by mutableStateOf(CoverLimit.read(prefs.getInt("coverMiB", 0)))
+    var coverLimit by mutableStateOf(prefs.savedCoverLimit())
         private set
 
     fun changeCoverLimit(value: CoverLimit) {

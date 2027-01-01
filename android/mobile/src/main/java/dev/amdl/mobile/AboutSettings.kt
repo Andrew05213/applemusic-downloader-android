@@ -60,7 +60,7 @@ internal fun AboutSettings(model: AppSettings, card: Color, downloads: Downloads
     }
     SettingsGroup("项目与交流", card) {
         SettingRow(Icons.Rounded.Code, "GitHub 仓库", "Andrew05213 / applemusic-downloader-android", { open("") })
-        SettingRow(Icons.Rounded.BugReport, "反馈问题", click = { open("/issues") })
+        FeedbackEntry(downloads, model.checklist) { open("/issues/new") }
         Diagnostics(downloads, account, model.checklist)
         SettingRow(Icons.Rounded.Forum, "交流 QQ 群", "1131277036", {
             clipboard.setText(AnnotatedString("1131277036"))
@@ -101,9 +101,12 @@ internal fun Diagnostics(downloads: Downloads, account: AccountController, check
         scanning = true
         scope.launch {
             try {
-                val device = snapshot ?: DeviceChecks.scan(context, queue.files.root,
-                    queue.files.exports.settings.tree, downloads.shares.document)
-                report = diagnosticText(device, account.status(), QueueSummary.from(queue), checks.results)
+                val text = tryCheck {
+                    val device = snapshot ?: DeviceChecks.scan(context, queue.files.root,
+                        queue.files.exports.settings.tree, downloads.shares.document)
+                    diagnosticText(device, account.status(), QueueSummary.from(queue), checks.results)
+                }
+                if (text == null) message = "自检未完成，请点此重试" else report = text
             } finally {
                 scanning = false
             }

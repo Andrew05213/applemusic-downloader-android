@@ -45,6 +45,7 @@ jobs:
             --tests 'dev.amdl.mobile.ArtworkAndExportTest' \
             --tests 'dev.amdl.mobile.DeviceChecksTest' \
             --tests 'dev.amdl.mobile.HomeMixTest' \
+            --tests 'dev.amdl.mobile.FeedbackTest' \
             --tests 'dev.amdl.mobile.BestMatchesTest' \
             --tests 'dev.amdl.mobile.CatalogDetailsTest' \
             --tests 'dev.amdl.mobile.DiscoveryTest' \
@@ -63,7 +64,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
           folder = Path("mobile/build/test-results/testDebugUnitTest")
-          for suite in ("mobile.DeviceChecksTest", "mobile.ShareLinksTest", "mobile.BatchTest", "mobile.CatalogTest", "mobile.ArtworkAndExportTest", "mobile.SettingsTest", "mobile.LrcTest", "mobile.SearchTest", "mobile.DiscoveryTest", "mobile.CatalogDetailsTest", "mobile.BestMatchesTest", "mobile.HomeMixTest", "mobile.DownloadTest", "wrapper.lite.LiteAccountModelTest", "mobile.CloudLibraryTest", "mobile.DeveloperTokenServiceTest"):
+          for suite in ("mobile.DeviceChecksTest", "mobile.ShareLinksTest", "mobile.BatchTest", "mobile.CatalogTest", "mobile.ArtworkAndExportTest", "mobile.SettingsTest", "mobile.LrcTest", "mobile.SearchTest", "mobile.DiscoveryTest", "mobile.CatalogDetailsTest", "mobile.BestMatchesTest", "mobile.FeedbackTest", "mobile.HomeMixTest", "mobile.DownloadTest", "wrapper.lite.LiteAccountModelTest", "mobile.CloudLibraryTest", "mobile.DeveloperTokenServiceTest"):
               report = ElementTree.parse(folder / f"TEST-dev.amdl.{suite}.xml").getroot()
               counts = {name: int(report.attrib[name]) for name in ("tests", "skipped", "errors", "failures")}
               print(suite, counts)

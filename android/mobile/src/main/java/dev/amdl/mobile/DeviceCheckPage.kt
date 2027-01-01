@@ -51,6 +51,7 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
     val library = downloads.shares.document
     val status = account.status()
     var facts by remember { mutableStateOf<DeviceFacts?>(null) }
+    var failed by remember { mutableStateOf(false) }
     var updated by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     val scroll = rememberScrollState()
@@ -60,8 +61,14 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
     }
     LifecycleResumeEffect(refresh, output, library, queue.ready) {
         val job = scope.launch {
-            facts = DeviceChecks.scan(context, queue.files.root, output, library)
-            updated = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date())
+            failed = false
+            val current = tryCheck { DeviceChecks.scan(context, queue.files.root, output, library) }
+            if (current == null) {
+                failed = true
+            } else {
+                facts = current
+                updated = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date())
+            }
         }
         onPauseOrDispose { job.cancel() }
     }
@@ -74,14 +81,16 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
             Action(Icons.Rounded.ChevronLeft, "返回设置", 30, rose, close)
             Text("设备自检", Modifier.weight(1f), fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge)
-            TextButton({ refresh++ }, enabled = facts != null) {
+            TextButton({ refresh++ }, enabled = facts != null || failed) {
                 Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
                 Text("重新检查", Modifier.padding(start = 5.dp))
             }
         }
         val info = facts
+        if (failed) Text(if (info == null) "自检未完成，请点「重新检查」。" else "刷新失败，仍显示上次自检结果。",
+            Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
         if (info == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (!failed) LinearProgressIndicator(Modifier.fillMaxWidth())
             return@Column
         }
         Column(Modifier.widthIn(max = 660.dp).fillMaxWidth().weight(1f).verticalScroll(scroll)
@@ -106,6 +115,12 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
             }
             SettingsGroup("真机验证", card) {
                 SettingRow(Icons.AutoMirrored.Rounded.FactCheck, "真机手测", manualSummary(checks.results), { manual = true })
+            }
+            if (info.suggestions().isNotEmpty()) {
+                SettingsGroup("排查建议", card) {
+                    info.suggestions().forEach { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium) }
+                }
             }
             SettingsGroup("账号与在线功能", card) {
                 SettingRow(Icons.Rounded.AccountCircle, "Apple Music 账号", status.summary, showAccount)
@@ -137,7 +152,8 @@ internal fun DeviceCheckPage(downloads: Downloads, account: AccountController, c
                     else "等待扫描完成")
             }
             SettingsGroup("问题反馈", card) {
-                Diagnostics(downloads, account, checks, info)
+                SettingRow(Icons.Rounded.History, "最近一次主进程退出", info.exit.label)
+                Diagnostics(downloads, account, checks, if (failed) null else info)
             }
             Text("仅检查本机状态和已保存的文件权限，不访问在线服务或读取音乐。检查通过不代表已验证订阅、文件可用性或后台持续运行。",
                 Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(.68f))

@@ -25,7 +25,7 @@ data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = fals
 
 class Directory(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("catalog", 0)
-    var country by mutableStateOf(prefs.getString("country", "cn") ?: "cn")
+    var country by mutableStateOf((prefs.all["country"] as? String)?.takeIf { it in regions } ?: "cn")
         private set
     var query by mutableStateOf("")
         private set

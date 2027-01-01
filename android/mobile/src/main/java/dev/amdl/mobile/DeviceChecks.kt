@@ -56,7 +56,8 @@ internal data class DeviceFacts(
     val pageBytes: Long = 0,
     val lowRam: Boolean? = null,
     val memoryClass: Int = 0,
-    val alerts: TransferAlerts = TransferAlerts.UNKNOWN
+    val alerts: TransferAlerts = TransferAlerts.UNKNOWN,
+    val exit: ExitSummary = ExitSummary.UNSUPPORTED
 ) {
     val pageSize get() = if (pageBytes in 1024L..65536L && pageBytes % 1024L == 0L)
         "${pageBytes / 1024} KiB" else "未知"
@@ -94,6 +95,7 @@ internal fun diagnosticText(device: DeviceFacts, account: AccountStatus, queue: 
     manual: Map<DeviceTrial, TrialResult>): String = listOf(
     "AMDL Android ${BuildConfig.VERSION_NAME} · ${device.build}",
     "系统 API ${device.api} · ${device.architecture}",
+    "最近一次主进程退出  ${device.exit.label}",
     "内存页  ${device.pageSize} · 应用堆上限  ${device.memory}",
     "下载通知  ${device.alerts.label}",
     "音频索引  命中 ${queue.scan.cached} · 检查 ${queue.scan.inspected} · 跳过 ${queue.scan.skipped} · ${queue.scan.elapsedMs} ms",
@@ -111,7 +113,7 @@ internal fun diagnosticText(device: DeviceFacts, account: AccountStatus, queue: 
     "暂停 ${queue.paused} · 失败 ${queue.failed} · 输出 ${queue.quality.label}",
     "真机手测（手动记录）  ${manualSummary(manual)}",
     manual.entries.joinToString(" · ") { (trial, result) -> "${trial.label} ${result.label}" }
-).joinToString("\n")
+).plus(device.suggestions()).joinToString("\n")
 
 internal object DeviceChecks {
     private fun network(context: Context): NetworkState {
@@ -176,6 +178,6 @@ internal object DeviceChecks {
             access(tree?.let(Uri::parse), true), access(library, false),
             runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrDefault(0L),
             runCatching { manager?.isLowRamDevice }.getOrNull(),
-            runCatching { manager?.memoryClass ?: 0 }.getOrDefault(0), alerts)
+            runCatching { manager?.memoryClass ?: 0 }.getOrDefault(0), alerts, previousExit(context, manager))
     }
 }

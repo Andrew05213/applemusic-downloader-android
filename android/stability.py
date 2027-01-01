@@ -537,7 +537,26 @@ def check_settings():
     tap(screen("settings-data", "清空最近播放", absent=("确认清空",)), "清空最近播放")
     tap(screen("settings-confirm", "确认清空", "取消"), "取消")
     tap(screen("settings-cancel", "清空最近播放", "关于", absent=("确认清空",)), "关于")
-    tap(screen("about", "检查更新", "查看发布页", "反馈问题", "导出诊断"), "导出诊断")
+    tap(screen("about", "检查更新", "查看发布页", "反馈问题", "导出诊断"), "反馈问题")
+    tap(screen("feedback-form", "首页与搜索", "附设备摘要", "预览反馈"), "首页与搜索")
+    tap(screen("feedback-area", "播放与歌词", "下载与导出"), "播放与歌词")
+    tap(screen("feedback-selected", "播放与歌词", "预览反馈"), "预览反馈")
+    minimal = screen("feedback-minimal", "反馈预览", "复制", "分享", "修改")
+    if not any("播放与歌词" in s and "复现步骤" in s for s in minimal) or any("主进程退出" in s for s in minimal):
+        raise RuntimeError("Unexpected minimal feedback fields")
+    tap(minimal, "修改")
+    tap(screen("feedback-edit", "切换设备摘要", "播放与歌词"), "切换设备摘要")
+    time.sleep(1)
+    tap(screen("feedback-ready", "预览反馈", "播放与歌词"), "预览反馈")
+    full = screen("feedback-preview", "反馈预览", "修改", "复制", "分享")
+    body = next((s for s in full if "复现步骤" in s), "")
+    if "主进程退出" not in body or "x86_64" not in body or any(
+            value in body for value in ("content:", "https:", "/sdcard", "AMDL-Exports", "Morning", "@", "账号状态")):
+        raise RuntimeError("Expected a sanitized device summary")
+    tap(full, "修改")
+    tap(screen("feedback-close", "预览反馈", "取消"), "取消")
+    passed("Feedback template, category, opt-in device summary, redaction and return without submitting")
+    tap(screen("about-return", "检查更新", "导出诊断"), "导出诊断")
     tap(screen("diagnostics", "诊断预览", "另存为文本", "取消"), "取消")
     tap(screen("check-release", "检查更新", absent=("诊断预览",)), "检查更新")
     screen("update-offline", "无法连接 GitHub，请检查网络")
@@ -794,7 +813,7 @@ def check_device():
         raise RuntimeError("Expected one diagnostic report in Downloads")
     report = adb("exec-out", "cat", filenames[0]).stdout.decode()
     for text in ("x86_64", "离线测试版", "本地音频 异常", "已测 1 / 5", "导出目录  应用内", "音源库  授权有效",
-                 "账号状态  暂时无法登录", "内存页  4 KiB", "下载通知", "音频索引  命中"):
+                 "账号状态  暂时无法登录", "内存页  4 KiB", "下载通知", "音频索引  命中", "最近一次主进程退出"):
         if text not in report:
             raise RuntimeError(f"Diagnostic field missing: {text}")
     if any(value in report for value in ("content:", "http:", "https:", "/sdcard", "AMDL-Exports", "AMDL.m3u",

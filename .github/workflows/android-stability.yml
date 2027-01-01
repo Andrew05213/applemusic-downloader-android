@@ -95,15 +95,13 @@ jobs:
           sdkmanager 'emulator' "$image"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n stability -k "$image" -p "$ANDROID_AVD_HOME/stability.avd"
-          if [[ "$PROFILE" == compat || "$API" == 34 ]]; then
-            config="$ANDROID_AVD_HOME/stability.avd/config.ini"
-            sed -i -E '/^hw\.lcd\.(width|height|density)\s*=/d' "$config"
-            if [[ "$PROFILE" == compat ]]; then
-              printf '\nhw.lcd.width=720\nhw.lcd.height=1280\nhw.lcd.density=340\n' >> "$config"
-            else
-              # Match the portrait test size before the tablet/phone transitions.
-              printf '\nhw.lcd.width=720\nhw.lcd.height=1560\nhw.lcd.density=280\n' >> "$config"
-            fi
+          config="$ANDROID_AVD_HOME/stability.avd/config.ini"
+          sed -i -E '/^hw\.lcd\.(width|height|density)\s*=/d' "$config"
+          if [[ "$PROFILE" == compat ]]; then
+            printf '\nhw.lcd.width=720\nhw.lcd.height=1280\nhw.lcd.density=340\n' >> "$config"
+          else
+            # Match the portrait test size before the tablet/phone transitions.
+            printf '\nhw.lcd.width=720\nhw.lcd.height=1560\nhw.lcd.density=280\n' >> "$config"
           fi
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx stability
           df -h "$HOME"

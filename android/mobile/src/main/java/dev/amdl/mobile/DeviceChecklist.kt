@@ -37,16 +37,19 @@ internal fun manualSummary(results: Map<DeviceTrial, TrialResult>): String {
     return "已测 $tested / ${results.size} · 异常 $failures"
 }
 
+internal fun restoreTrials(values: Map<String, *>, build: String, fixture: Boolean) =
+    trials(fixture).associateWith { trial ->
+        if (values["build"] == build) TrialResult.parse(values[trial.name] as? String)
+        else TrialResult.PENDING
+    }
+
 // Reinstalling a build or upgrading Android invalidates earlier manual observations.
 internal class DeviceChecklist(context: Context) {
     private val preferences = context.getSharedPreferences("device-trials", Context.MODE_PRIVATE)
     @Suppress("DEPRECATION")
     private val build = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString() +
         "-" + android.os.Build.VERSION.SDK_INT
-    var results by mutableStateOf(trials(BuildConfig.M3_FIXTURE).associateWith {
-        if (preferences.getString("build", null) == build) TrialResult.parse(preferences.getString(it.name, null))
-        else TrialResult.PENDING
-    })
+    var results by mutableStateOf(restoreTrials(preferences.all, build, BuildConfig.M3_FIXTURE))
         private set
 
     fun mark(trial: DeviceTrial, value: TrialResult) {

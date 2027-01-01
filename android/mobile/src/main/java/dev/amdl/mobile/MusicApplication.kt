@@ -19,7 +19,7 @@ internal enum class CoverLimit(val mib: Int) {
 // start so two writers never use the same directory during a preference change.
 class MusicApplication : Application(), ImageLoaderFactory {
     internal val initialCoverLimit by lazy {
-        CoverLimit.read(getSharedPreferences("appearance", 0).getInt("coverMiB", 0))
+        getSharedPreferences("appearance", 0).savedCoverLimit()
     }
 
     override fun newImageLoader(): ImageLoader {
