@@ -657,6 +657,32 @@ def check_shares():
         raise RuntimeError("Shared collection download test failed; see shares.txt")
 
 
+def check_search():
+    shell("am", "force-stop", APP)
+    result = shell("am", "instrument", "-w", "-e", "class", "dev.amdl.mobile.SearchIntegrationTest",
+                   "-e", "seedSearch", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=120)
+    (OUT / "search.txt").write_text(result)
+    if not re.search(r"^OK \(1 test\)$", result, re.MULTILINE):
+        raise RuntimeError("Search state test failed; see search.txt")
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("search-home", "搜索", "打开设置"), "搜索")
+    tap(screen("search-start", "在本机搜索", "全部", "最近搜索", "Moonlight"), "在本机搜索")
+    tap(screen("search-local", "下载的音乐", "Moonlight"), "Moonlight")
+    tap(screen("search-empty", "没有匹配的本地音乐", "清空搜索", absent=("下载的音乐",)), "清空搜索")
+    tap(screen("search-recent", "下载的", "最近搜索"), "下载的")
+    tap(screen("search-match", "下载的音乐", "清空搜索", absent=("最近搜索",)), "清空搜索")
+    tap(screen("search-edit", "移除搜索记录 Moonlight"), "移除搜索记录 Moonlight")
+    tap(screen("search-removed", "下载的", "清空记录", absent=("Moonlight",)), "清空记录")
+    tap(screen("search-confirm", "确认清空"), "确认清空")
+    screen("search-cleared", "下载的音乐", absent=("最近搜索", "确认清空"))
+    shell("am", "force-stop", APP)
+    launch(cold=True)
+    tap(screen("search-relaunch", "搜索", "打开设置"), "搜索")
+    screen("search-clean", "在本机搜索", absent=("最近搜索", "下载的", "Moonlight"))
+    passed("Local search, region isolation, draft privacy, history replay, deletion and clearing across restarts")
+
+
 def check_unlink():
     shell("am", "force-stop", APP)
     send_link("album/morning/123")
@@ -745,6 +771,7 @@ def main():
         check_shares()
         check_device()
         check_unlink()
+        check_search()
         check_events()
     except Exception:
         try:

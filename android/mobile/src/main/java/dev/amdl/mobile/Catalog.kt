@@ -181,6 +181,8 @@ object Catalog {
 
     internal suspend fun categories(text: String, country: String, kind: SearchKind, offset: Int = 0) =
         withContext(Dispatchers.IO) {
+            require(kind != SearchKind.ALL && kind != SearchKind.LOCAL)
+            require(offset in 0..180 && offset % 20 == 0)
             val store = region(country)
             if (text.length !in 1..200) throw Failure("请输入 1 至 200 字的关键词")
             val term = URLEncoder.encode(text, "UTF-8")
@@ -194,8 +196,17 @@ object Catalog {
                 val url = "$STORE/search?media=music&entity=${kind.entity}&country=$store&limit=20&offset=$offset&term=$term"
                 get(url).optJSONArray("results")
             } ?: JSONArray()
-            Results(cards = cards(rows, store, kind), more = rows.length() == 20 && offset < 180)
+            searchPage(rows, store, kind, offset)
         }
+
+    // The server offset counts raw rows, including duplicates and discarded items.
+    internal fun searchPage(raw: JSONArray, store: String, kind: SearchKind, offset: Int): Results {
+        val more = raw.length() == 20 && offset < 180
+        val page = if (kind == SearchKind.SONG) {
+            Results(songs = rows(raw, 20) { if (it.optString("kind") == "song") row(it, store, false) else null })
+        } else Results(cards = cards(raw, store, kind))
+        return page.copy(more = more, nextOffset = offset + raw.length())
+    }
 
     internal suspend fun artist(card: CatalogCard): Results = withContext(Dispatchers.IO) {
         val store = region(card.region)

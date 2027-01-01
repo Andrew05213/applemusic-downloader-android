@@ -8,8 +8,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import dev.amdl.wrapper.lite.WrapperLiteRuntime
@@ -41,10 +40,14 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
     }
     val offline = remember(downloads.completed, lib.local) { downloads.completed + lib.local }
     val term = if (page == 4) dir.query.trim() else ""
-    val results = remember(term, offline) {
-        if (term.isBlank()) emptyList() else offline.filter {
-            it.title.contains(term, true) || it.artist.contains(term, true)
-        }
+    val showLocal = page == 4 && (dir.kind == SearchKind.LOCAL ||
+        (term.isNotBlank() && dir.kind in listOf(SearchKind.ALL, SearchKind.SONG) && !isCatalogLink(term)))
+    val index by produceState<LocalSearch?>(null, offline, showLocal) {
+        value = null
+        if (showLocal) value = withContext(Dispatchers.Default) { LocalSearch(offline) }
+    }
+    val results = remember(term, index, showLocal) {
+        if (showLocal) index?.find(term).orEmpty() else emptyList()
     }
     val history = lib.history
     val charts = dir.charts.songs
@@ -90,8 +93,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
         }
         if (page == 3) {
             downloadPanel(downloads, audio, lib, pick, { link ->
-                dir.query = link
-                dir.search()
+                dir.openLink(link)
                 navigate(4)
             }, showAccount) { output ->
                 export.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -127,27 +129,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             item { ResultStatus(dir.charts, dir::refresh) }
         }
         if (page == 4) item {
-            OutlinedTextField(dir.query, { dir.query = it.take(2048); if (dir.query.isBlank()) dir.search() },
-                Modifier.fillMaxWidth().padding(grid.margin, 8.dp), shape = CircleShape,
-                singleLine = true, placeholder = { Text("歌曲、艺人或 Apple Music 链接", maxLines = 1) },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
-                trailingIcon = {
-                    Row {
-                        if (dir.query.isNotEmpty()) Action(Icons.Rounded.Cancel, "清空搜索", 20, dim) {
-                            dir.query = ""
-                            dir.search()
-                        }
-                        Action(Icons.Rounded.Search, "执行搜索", click = submit)
-                    }
-                })
-            LazyRow(contentPadding = PaddingValues(horizontal = grid.margin),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SearchKind.entries) { kind ->
-                    FilterChip(dir.kind == kind, { focus.clearFocus(); dir.choose(kind) },
-                        label = { Text(kind.title) }, shape = CircleShape)
-                }
-            }
+            SearchControls(dir, submit)
+            if (term.isBlank() && detail == null) SearchLanding(dir, offline.size)
             if (detail != null) {
                 TextButton(dir::back) { Text("‹ 返回上一级") }
                 Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin)
@@ -160,7 +143,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     }
                 }
             }
-            ResultStatus(dir.matches) {
+            if (!dir.matches.more) ResultStatus(dir.matches) {
                 if (detail != null) { dir.back(); dir.open(detail) } else submit()
             }
         }
@@ -229,6 +212,31 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             }
             4 -> {
                 val found = dir.matches
+                if (detail == null && showLocal && index != null) {
+                    val localOnly = dir.kind == SearchKind.LOCAL
+                    if (results.isNotEmpty()) {
+                        val limited = !localOnly && results.size > 4
+                        item {
+                            SearchSection("本地音乐 · ${results.size} 首", if (limited) "查看本地" else null) {
+                                dir.choose(SearchKind.LOCAL)
+                            }
+                        }
+                        tracks(if (limited) results.take(4) else results)
+                    } else if (localOnly) item {
+                        Text(if (offline.isEmpty()) "请先在资料库导入音乐，或在下载页保存音频。"
+                            else "没有匹配的本地音乐", Modifier.padding(grid.margin), color = dim)
+                    }
+                }
+                found.groups.forEach { (kind, section) ->
+                    if (section.songs.isNotEmpty()) {
+                        item { SearchSection("歌曲", "更多歌曲") { dir.choose(kind) } }
+                        tracks(section.songs.take(4))
+                    }
+                    if (section.cards.isNotEmpty()) item {
+                        SearchSection(kind.title, "更多${kind.title}") { dir.choose(kind) }
+                        CatalogStrip(section.cards.take(8), dir::open)
+                    }
+                }
                 if (found.cards.isNotEmpty()) {
                     if (detail != null) item { Heading("专辑 · ${found.cards.size}") }
                     items(found.cards) { card ->
@@ -242,11 +250,6 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                             Icon(Icons.Rounded.ChevronRight, "查看详情", tint = dim)
                         }
                     }
-                    if (found.more) item { TextButton(dir::nextPage, enabled = !found.busy) { Text("载入更多") } }
-                }
-                if (detail == null && dir.kind == SearchKind.SONG && results.isNotEmpty()) {
-                    item { Heading("本地音乐") }
-                    tracks(results)
                 }
                 if (found.songs.isNotEmpty()) item {
                     val name = found.collection
@@ -275,7 +278,11 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                         }
                     }
                 }
-                tracks(dir.matches.songs)
+                tracks(found.songs)
+                if (found.more) item {
+                    if (found.busy || found.message != null) ResultStatus(found, dir::nextPage)
+                    else TextButton(dir::nextPage, Modifier.fillMaxWidth()) { Text("载入更多", color = rose) }
+                }
             }
         }
     }
@@ -334,5 +341,36 @@ private fun CatalogArt(card: CatalogCard, size: Int) {
         .background(rose.copy(.1f)), contentAlignment = Alignment.Center) {
         Icon(if (artist) Icons.Rounded.Person else Icons.Rounded.Album, null, tint = rose)
         if (card.art != null) coil.compose.AsyncImage(card.art, null, Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun SearchSection(title: String, action: String?, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Grid.current.margin).padding(top = 10.dp)
+        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), fontSize = Grid.current.sectionSize, fontWeight = FontWeight.Bold)
+        if (action != null) TextButton(click) {
+            Text(action, color = rose)
+            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp), tint = rose)
+        }
+    }
+}
+
+@Composable
+private fun CatalogStrip(cards: List<CatalogCard>, open: (CatalogCard) -> Unit) {
+    val side = Grid.current.tile.value.toInt()
+    LazyRow(contentPadding = PaddingValues(horizontal = Grid.current.margin),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(cards, key = { it.id }) { card ->
+            val artist = card.kind == SearchKind.ARTIST
+            Column(Modifier.width(side.dp).clip(RoundedCornerShape(12.dp)).clickable { open(card) },
+                horizontalAlignment = if (artist) Alignment.CenterHorizontally else Alignment.Start) {
+                CatalogArt(card, side)
+                Text(card.title, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                Text(card.subtitle.ifBlank { card.kind.title }, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalContentColor.current.copy(.62f))
+            }
+        }
     }
 }

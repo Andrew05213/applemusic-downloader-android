@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 
 enum class SearchKind(val title: String, val entity: String) {
-    SONG("歌曲", "song"), ALBUM("专辑", "album"), ARTIST("艺人", "musicArtist"), PLAYLIST("歌单", "playlist")
+    ALL("全部", ""), LOCAL("本地", ""), SONG("歌曲", "song"), ALBUM("专辑", "album"), ARTIST("艺人", "musicArtist"), PLAYLIST("歌单", "playlist")
 }
 
 data class CatalogCard(val kind: SearchKind, val id: String, val title: String, val subtitle: String,
@@ -18,13 +18,54 @@ data class CatalogCard(val kind: SearchKind, val id: String, val title: String, 
 data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = false, val message: String? = null,
                    val collection: String? = null, val playlist: Boolean = false, val incomplete: Boolean = false,
                    val origin: String? = null, val cards: List<CatalogCard> = emptyList(),
-                   val detail: CatalogCard? = null, val more: Boolean = false)
+                   val detail: CatalogCard? = null, val more: Boolean = false, val nextOffset: Int = 0,
+                   val groups: Map<SearchKind, Results> = emptyMap())
 
 class Directory(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("catalog", 0)
     var country by mutableStateOf(prefs.getString("country", "cn") ?: "cn")
         private set
     var query by mutableStateOf("")
+        private set
+    private val engine = CatalogSearch(!BuildConfig.M3_FIXTURE && BuildConfig.TOKEN_SERVICE_URL.isNotBlank())
+    internal var recent by mutableStateOf(readRecent())
+        private set
+    private fun readRecent() = RecentSearches.decode(runCatching {
+        prefs.getString("recent:$country", null)
+    }.getOrNull())
+
+    private fun saveRecent(rows: List<SearchEntry>) {
+        if (recent == rows) return
+        recent = rows
+        val editor = prefs.edit()
+        if (rows.isEmpty()) editor.remove("recent:$country")
+        else editor.putString("recent:$country", RecentSearches.encode(rows))
+        editor.apply()
+    }
+
+    internal fun forget(entry: SearchEntry? = null) {
+        engine.clear()
+        saveRecent(if (entry == null) emptyList() else recent - entry)
+    }
+
+    internal fun repeatSearch(entry: SearchEntry) {
+        query = entry.term
+        kind = entry.kind
+        search()
+    }
+
+    fun editQuery(value: String) {
+        query = value.take(2048)
+        stack.clear()
+        searchJob?.cancel()
+        matches = Results()
+    }
+
+    fun openLink(link: String) {
+        query = link
+        kind = SearchKind.ALL
+        search()
+    }
     var charts by mutableStateOf(Results())
         private set
     var matches by mutableStateOf(Results())
@@ -38,8 +79,9 @@ class Directory(app: Application) : AndroidViewModel(app) {
         if (country == value) return
         country = value
         prefs.edit().putString("country", value).apply()
+        recent = readRecent()
         refresh()
-        search()
+        if (matches.origin != null || nested || matches.busy) search(record = false)
     }
 
     fun refresh() {
@@ -49,7 +91,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
         chartJob = viewModelScope.launch { charts = fetch { Results(Catalog.discover(region)) } }
     }
 
-    var kind by mutableStateOf(SearchKind.SONG)
+    var kind by mutableStateOf(SearchKind.ALL)
         private set
     private val stack = ArrayDeque<Results>()
     val nested get() = stack.isNotEmpty()
@@ -58,8 +100,11 @@ class Directory(app: Application) : AndroidViewModel(app) {
     }
 
     fun choose(value: SearchKind) {
+        if (kind == value && !nested) return
+        // A draft or local-only query must not be sent on a tab change.
+        val submitted = kind != SearchKind.LOCAL && (matches.origin != null || matches.busy || nested)
         kind = value
-        search()
+        if (submitted && value != SearchKind.LOCAL) search(record = false) else editQuery(query)
     }
 
     fun back() {
@@ -69,7 +114,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
 
     fun open(card: CatalogCard) {
         searchJob?.cancel()
-        stack.addLast(matches)
+        stack.addLast(matches.copy(busy = false))
         matches = Results(busy = true, detail = card)
         searchJob = viewModelScope.launch {
             val result = cache[card.link] ?: fetch {
@@ -83,29 +128,50 @@ class Directory(app: Application) : AndroidViewModel(app) {
 
     fun nextPage() {
         val old = matches
-        if (old.busy || !old.more || old.origin != query.trim()) return
-        matches = old.copy(busy = true)
+        val term = query.trim()
+        if (old.busy || !old.more || old.origin != term) return
+        val region = country
+        val category = kind
+        matches = old.copy(busy = true, message = null)
         searchJob = viewModelScope.launch {
-            val next = fetch { Catalog.categories(query.trim(), country, kind, old.cards.size) }
-            val cards = (old.cards + next.cards).distinctBy { it.id }
-            matches = old.copy(cards = cards, busy = false, more = next.more && cards.size > old.cards.size,
-                message = next.message)
+            val next = engine.page(term, region, category, old.nextOffset)
+            ensureActive()
+            matches = old.appendPage(next)
         }
     }
 
-    fun search() {
+    fun search(record: Boolean = true) {
         stack.clear()
         searchJob?.cancel()
         val term = query.trim()
         val region = country
-        matches = Results(busy = term.isNotBlank())
-        if (term.isNotBlank()) searchJob = viewModelScope.launch {
-            matches = fetch {
-                val result = if (term.contains("://") || term.startsWith("music.apple.com/", true) ||
-                    kind == SearchKind.SONG) Catalog.search(term, region)
-                else Catalog.categories(term, region, kind)
-                result.copy(origin = term)
+        val category = kind
+        if (term.isEmpty()) {
+            matches = Results()
+            return
+        }
+        if (record) saveRecent(RecentSearches.add(recent, term, category))
+        if (category == SearchKind.LOCAL) {
+            matches = Results()
+            return
+        }
+        val link = isCatalogLink(term)
+        if (!link && term.length > 200) {
+            matches = Results(message = "请输入不超过 200 字的关键词")
+            return
+        }
+        matches = Results(busy = true, origin = term)
+        searchJob = viewModelScope.launch {
+            val result = when {
+                link -> fetch { Catalog.search(term, region) }.copy(origin = term)
+                category == SearchKind.ALL -> engine.overview(term, region)
+                else -> engine.page(term, region, category).let {
+                    if (it.message == null && !it.more && it.cards.isEmpty() && it.songs.isEmpty())
+                        it.copy(message = "当前地区没有匹配的结果") else it
+                }
             }
+            ensureActive()
+            matches = result
         }
     }
 
