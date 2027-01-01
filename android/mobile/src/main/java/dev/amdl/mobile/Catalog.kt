@@ -141,7 +141,8 @@ object Catalog {
             if (rows.length() == 0 || offset >= QUEUE_LIMIT) throw Failure("歌单过长或分页异常，请分批导入 M3U")
         } while (true)
         if (songs.isEmpty()) throw Failure("歌单未返回可用歌曲")
-        return Results(songs, collection = title.ifBlank { "Apple Music 歌单" }, playlist = true, incomplete = incomplete)
+        return Results(songs, collection = title.ifBlank { "Apple Music 歌单" }, playlist = true, incomplete = incomplete,
+            playlistInfo = PlaylistInfo.read(request.region, info))
     }
 
     // Preserve playlist order and repeated songs. Only the preview player receives sample URLs.

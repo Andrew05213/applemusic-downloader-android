@@ -90,14 +90,25 @@ internal fun DiscoveryFeed.partialDetails(card: CatalogCard, failure: Results): 
 }
 
 // Main-thread LRU shared by search and discovery. Failed sections must stay retryable.
-internal class DetailCache {
-    private val entries = object : LinkedHashMap<String, Results>(16, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Results>?) = size > 16
+internal class TimedPages<T>(private val limit: Int, private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    private val items = object : LinkedHashMap<String, Pair<Long, T>>(limit, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, T>>?) = size > limit
     }
+    operator fun get(key: String): T? {
+        val (time, page) = items[key] ?: return null
+        if (now() - time in 0L until 300_000L) return page
+        items.remove(key)
+        return null
+    }
+    operator fun set(key: String, page: T) { items[key] = now() to page }
+}
+
+internal class DetailCache {
+    private val entries = TimedPages<Results>(16)
 
     operator fun get(card: CatalogCard) = entries[card.link]
     fun remember(card: CatalogCard, result: Results) {
-        if (result.message == null && !result.busy && !result.rankedOnly &&
+        if (result.message == null && !result.busy && !result.rankedOnly && !result.incomplete &&
             (result.songs.isNotEmpty() || result.cards.isNotEmpty())) entries[card.link] = result
     }
 }

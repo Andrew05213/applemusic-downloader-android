@@ -57,6 +57,31 @@ class DetailsIntegrationTest {
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(cmd)).use { it.readBytes() }
     }
 
+    @Test fun playlistDetailsAndDescription() {
+        assumeTrue(BuildConfig.M3_FIXTURE && InstrumentationRegistry.getArguments().getString("details") == "true")
+        ActivityScenario.launch(MusicActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val dir = activity.directory
+                val card = CatalogCard(SearchKind.PLAYLIST, "pl.summer24", "海风与落日", "海岸电台", null, dir.country)
+                val about = "从海边的午后听到日落。把木吉他、轻快的鼓点和海浪声，留给回家路上的你。\n" +
+                    "第一首从码头出发，路过树影和白色屋顶。\n第二首沿着长堤走，等最后一班渡轮靠岸。\n每周五更新。"
+                val tracks = listOf("日落之前", "海岸公路").mapIndexed { i, name ->
+                    Song("apple:${dir.country}:${501 + i}", name, "南岸", null, null, 180, null, true)
+                }
+                dir.editQuery("海风")
+                dir.detailCache.remember(card, Results(songs = tracks, playlist = true, collection = card.title,
+                    playlistInfo = PlaylistInfo(card, about, "2026年8月20日")))
+                dir.open(card)
+            }
+            tap(screen("playlist-home", "打开设置", "搜索"), "搜索")
+            tap(screen("playlist", "海风与落日", "海岸电台", "2 首 · 6 分", "更新于 2026年8月20日",
+                "展开简介", "曲目"), "展开简介")
+            tap(screen("playlist-full", "收起简介", "‹ 返回上一级"), "收起简介")
+            tap(screen("playlist-short", "展开简介", "‹ 返回上一级"), "‹ 返回上一级")
+            screen("playlist-back", "海风", "全部")
+        }
+    }
+
     @Test fun bestSongAndAlbumReturnToSearch() {
         assumeTrue(BuildConfig.M3_FIXTURE && InstrumentationRegistry.getArguments().getString("details") == "true")
         ActivityScenario.launch(MusicActivity::class.java).use { scenario ->

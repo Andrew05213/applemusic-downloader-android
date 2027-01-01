@@ -21,7 +21,7 @@ data class Results(val songs: List<Song> = emptyList(), val busy: Boolean = fals
                    val detail: CatalogCard? = null, val more: Boolean = false, val nextOffset: Int = 0,
                    val groups: Map<SearchKind, Results> = emptyMap(), val albumInfo: AlbumInfo? = null,
                    val rankedOnly: Boolean = false, val profiles: Map<String, SongProfile> = emptyMap(),
-                   val best: List<CatalogCard> = emptyList())
+                   val best: List<CatalogCard> = emptyList(), val playlistInfo: PlaylistInfo? = null)
 
 class Directory(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("catalog", 0)
@@ -88,6 +88,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
 
     fun region(value: String) {
         if (country == value) return
+        pages.cancelPreload()
         detailJob?.cancel()
         discoveryStack.clear()
         discoveryDetail = Results()
@@ -169,9 +170,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
         searchJob = viewModelScope.launch { matches = loadCard(card) }
     }
 
-    private val releases = object : LinkedHashMap<String, List<CatalogCard>>(8, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<CatalogCard>>?) = size > 8
-    }
+    private val releases = TimedPages<List<CatalogCard>>(8)
 
     private suspend fun works(artist: CatalogCard): List<CatalogCard> {
         detailCache[artist]?.let { return it.cards }
@@ -190,14 +189,24 @@ class Directory(app: Application) : AndroidViewModel(app) {
         return cards.filter { it.id != info.card.id && it.region == info.card.region }.distinctBy { it.id }.take(12)
     }
 
-    private suspend fun loadCard(card: CatalogCard): Results {
-        val result = detailCache[card] ?: fetch {
-            if (card.kind == SearchKind.ARTIST) Catalog.artist(card, ::works)
-            else Catalog.search(card.link, card.region).copy(origin = card.link)
-        }
-        currentCoroutineContext().ensureActive()
-        detailCache.remember(card, result)
-        return result.copy(detail = card)
+    private suspend fun requestPage(card: CatalogCard) = fetch {
+        if (card.kind == SearchKind.ARTIST) Catalog.artist(card, ::works)
+        else Catalog.search(card.link, card.region).copy(origin = card.link)
+    }
+
+    private val pages = CatalogPages(viewModelScope, detailCache, ::requestPage)
+
+    internal fun preload(card: CatalogCard) {
+        if (!BuildConfig.M3_FIXTURE && country == card.region) pages.preload(card)
+    }
+
+    private suspend fun loadCard(card: CatalogCard) = pages.open(card).copy(detail = card)
+
+    private suspend fun loadLink(term: String, region: String): Results {
+        val query = Catalog.query(term, region)
+        val id = query.album ?: query.playlist ?: return Catalog.lookupCollection(query)
+        val kind = if (query.album != null) SearchKind.ALBUM else SearchKind.PLAYLIST
+        return pages.open(CatalogCard(kind, id, "", "", null, query.region))
     }
 
     internal fun explore(card: CatalogCard) {
@@ -260,7 +269,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
         matches = Results(busy = true, origin = term)
         searchJob = viewModelScope.launch {
             val result = when {
-                link -> fetch { Catalog.search(term, region) }.copy(origin = term)
+                link -> fetch { loadLink(term, region) }.copy(origin = term)
                 category == SearchKind.ALL -> engine.overview(term, region)
                 else -> engine.page(term, region, category).let {
                     if (it.message == null && !it.more && it.cards.isEmpty() && it.songs.isEmpty())
@@ -275,7 +284,7 @@ class Directory(app: Application) : AndroidViewModel(app) {
     private suspend fun fetch(request: suspend () -> Results): Results {
         val result = try {
             val tracks = request()
-            if (tracks.songs.isEmpty() && tracks.cards.isEmpty()) Results(message = "当前地区没有匹配的结果") else tracks
+            if (tracks.message == null && tracks.songs.isEmpty() && tracks.cards.isEmpty()) Results(message = "当前地区没有匹配的结果") else tracks
         } catch (e: CancellationException) {
             throw e
         } catch (e: Catalog.Failure) {

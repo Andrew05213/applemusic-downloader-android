@@ -118,6 +118,7 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                 Feature(hero.first(), if (history.isNotEmpty()) "上次播放" else
                     if (hero.first().preview) "本区热门" else "本地音乐") { play(hero, 0) }
             }
+            item("home-picks") { Recommendations(dir, offline, lib, ::play) }
             if (history.isNotEmpty()) {
                 item { Heading("最近播放") }
                 item {
@@ -146,7 +147,8 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
             }
             if (detail != null) TextButton(back) { Text("‹ 返回上一级") }
             if (summary != null) SongSummary(summary, showCard)
-            else if (detail != null || found.albumInfo != null) DetailHero(found, showCard)
+            else if (detail != null || found.albumInfo != null || found.playlistInfo != null) DetailHero(found, showCard)
+            found.playlistInfo?.let { PlaylistNotes(it, found.incomplete) }
             if (!found.more) ResultStatus(found) {
                 if (detail == null) submit()
                 else if (discovering) dir.explore(detail)
@@ -252,14 +254,14 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     }
                     if (section.cards.isNotEmpty()) item {
                         SearchSection(kind.title, "更多${kind.title}") { dir.choose(kind) }
-                        CatalogStrip(section.cards.take(8), dir::open)
+                        CatalogStrip(section.cards.take(8), dir::open, dir::preload)
                     }
                 }
                 if (detail?.kind == SearchKind.ARTIST) {
                     item { ArtistReleases(found, showCard) }
                 } else if (found.cards.isNotEmpty()) {
                     items(found.cards) { card ->
-                        Row(Modifier.fillMaxWidth().clickable { showCard(card) }.padding(grid.margin, 7.dp),
+                        Row(Modifier.fillMaxWidth().catalogClick(card, dir::preload, showCard).padding(grid.margin, 7.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             CatalogArt(card, 60)
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -279,10 +281,10 @@ fun Browse(page: Int, dir: Directory, lib: Library, downloads: Downloads, audio:
                     })
                     else Row(Modifier.fillMaxWidth().padding(horizontal = grid.margin, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        if (found.albumInfo == null) Cover(found.songs.first(), Modifier.size(52.dp))
+                        if (found.albumInfo == null && found.playlistInfo == null) Cover(found.songs.first(), Modifier.size(52.dp))
                         val kind = if (found.playlist) BatchKind.PLAYLIST else BatchKind.ALBUM
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            if (found.albumInfo != null) {
+                            if (found.albumInfo != null || found.playlistInfo != null) {
                                 Text("曲目", fontSize = grid.sectionSize, fontWeight = FontWeight.Bold)
                             } else {
                                 Text(name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -390,13 +392,14 @@ private fun SearchSection(title: String, action: String?, click: () -> Unit) {
 }
 
 @Composable
-internal fun CatalogStrip(cards: List<CatalogCard>, open: (CatalogCard) -> Unit) {
+internal fun CatalogStrip(cards: List<CatalogCard>, open: (CatalogCard) -> Unit,
+                          preload: ((CatalogCard) -> Unit)? = null) {
     val side = Grid.current.tile.value.toInt()
     LazyRow(contentPadding = PaddingValues(horizontal = Grid.current.margin),
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(cards, key = { it.id }) { card ->
             val artist = card.kind == SearchKind.ARTIST
-            Column(Modifier.width(side.dp).clip(RoundedCornerShape(12.dp)).clickable { open(card) },
+            Column(Modifier.width(side.dp).clip(RoundedCornerShape(12.dp)).catalogClick(card, preload, open),
                 horizontalAlignment = if (artist) Alignment.CenterHorizontally else Alignment.Start) {
                 CatalogArt(card, side)
                 Text(card.title, Modifier.padding(top = 8.dp), fontWeight = FontWeight.SemiBold, maxLines = 1,

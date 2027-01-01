@@ -18,7 +18,7 @@ import java.io.IOException
 @Composable
 internal fun DetailHero(result: Results, open: (CatalogCard) -> Unit) {
     val info = result.albumInfo
-    val card = info?.card ?: result.detail ?: return
+    val card = info?.card ?: result.playlistInfo?.card ?: result.detail ?: return
     val artist = card.kind == SearchKind.ARTIST
     val grid = Grid.current
     val secondary = LocalContentColor.current.copy(.68f)

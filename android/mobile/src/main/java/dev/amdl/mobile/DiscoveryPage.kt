@@ -70,11 +70,11 @@ internal fun LazyListScope.discoverySections(
     }
     if (selection.albums.isNotEmpty()) item("albums-$key") {
         ShelfHeading("上榜专辑", selection.albums.size)
-        CatalogStrip(selection.albums, dir::explore)
+        CatalogStrip(selection.albums, dir::explore, dir::preload)
     }
     if (selection.artists.isNotEmpty()) item("artists-$key") {
         ShelfHeading("榜上艺人", selection.artists.size)
-        CatalogStrip(selection.artists, dir::explore)
+        CatalogStrip(selection.artists, dir::explore, dir::preload)
     }
     item("songs-$key") { ShelfHeading("榜单歌曲", selection.songs.size) }
 }

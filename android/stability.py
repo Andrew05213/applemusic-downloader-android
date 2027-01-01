@@ -688,7 +688,9 @@ def check_discovery():
         raise RuntimeError("Discovery cache test failed; see discovery.txt")
     shell("am", "force-stop", APP)
     launch(cold=True)
-    tap(screen("discovery-home", "新发现", "打开设置"), "新发现")
+    tap(screen("home-mix", "为你推荐", "换一批", "打开设置"), "换一批")
+    tap(screen("discovery-home", "新发现", "为你推荐", "打开设置"), "新发现")
+    passed("Home recommendations and rotation with offline chart")
     saved = "刷新失败，仍显示上次的榜单"
     tap(screen("discovery-start", "本区热播榜", "全部风格", "午后列车", "上榜专辑", "电子", saved), "电子")
     tap(screen("discovery-filter", "海边散步", "晚风电台", "热播 · #2",
@@ -716,15 +718,17 @@ def check_details():
                    "-e", "details", "true", APP + ".test/androidx.test.runner.AndroidJUnitRunner", timeout=120)
     (OUT / "details.txt").write_text(result)
     print(result)
-    details = ("artist", "album", "return", "best-overview", "best-song", "best-album", "best-back", "best-return")
+    details = ("artist", "album", "return", "best-overview", "best-song", "best-album", "best-back", "best-return",
+               "playlist", "playlist-full", "playlist-back")
     for name in details:
         png = adb("exec-out", "run-as", APP, "cat", f"files/details-{name}.png", check=False).stdout
         if png.startswith(b"\x89PNG"):
             (OUT / f"details-{name}.png").write_bytes(png)
-    if not re.search(r"^OK \(2 tests\)$", result, re.MULTILINE):
+    if not re.search(r"^OK \(3 tests\)$", result, re.MULTILINE):
         raise RuntimeError("Catalog details test failed; see details.txt")
     if not all((OUT / f"details-{name}.png").is_file() for name in details):
         raise RuntimeError("Missing details screenshots")
+    passed("Playlist credits, duration, expandable description and back navigation")
     passed("Best results, song metadata, album navigation and return to search")
     passed("Catalog details, latest release, duration, artist navigation, offline albums and search isolation")
 
