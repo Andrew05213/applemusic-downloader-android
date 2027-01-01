@@ -170,6 +170,15 @@ def compatibility_smoke():
         raise RuntimeError("Expected 135% system font size")
     for apk in ("app", "tests"):
         adb("install", "-t", f"fixture/{apk}.apk", timeout=120)
+    if os.environ["API"] == "35":
+        # First-boot setup can restore Wi-Fi while the two APKs are installing.
+        for attempt in range(8):
+            shell("svc", "wifi", "disable")
+            shell("svc", "data", "disable")
+            time.sleep(1)
+            if shell("settings", "get", "global", "wifi_on") == "0":
+                break
+        print("After install: wifi_on=", shell("settings", "get", "global", "wifi_on"))
     check_compatibility()
     shell("am", "force-stop", APP)
     launch()
@@ -282,6 +291,7 @@ def check_downloads():
 def tap_picker(*labels, interrupted_button=None):
     # Only the CI emulator's system document picker, scoped to the synthetic test directory.
     deadline = time.monotonic() + 22
+    retry_after = time.monotonic() + 4
     interrupted = False
     while time.monotonic() < deadline:
         try:
@@ -296,6 +306,18 @@ def tap_picker(*labels, interrupted_button=None):
                 if interrupted_button in controls and not anr_has_focus():
                     tap(controls, interrupted_button)
                     interrupted = False
+                    continue
+            picker = [n for n in tree.iter("node") if n.get("package") in
+                      ("com.google.android.documentsui", "com.android.documentsui")]
+            # A transition can eat the first tap. Retry only inside the dedicated fixture folder.
+            if labels == ("allow",) and time.monotonic() >= retry_after:
+                controls = {n.get("text", "").strip().lower(): n.get("bounds") for n in picker
+                            if n.get("enabled") == "true"}
+                if "amdl-exports" in controls and "use this folder" in controls and not any(
+                        n.get("text", "").strip().lower() == "allow" for n in tree.iter("node")):
+                    tap(controls, "use this folder")
+                    retry_after = time.monotonic() + 5
+                    time.sleep(0.8)
                     continue
             for node in tree.iter("node"):
                 if node.get("package") not in ("com.google.android.documentsui", "com.android.documentsui", "android"):

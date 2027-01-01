@@ -114,10 +114,10 @@ jobs:
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check
           adb start-server
-          graphics=()
-          if [[ "$API" == 34 ]]; then graphics=(-feature -Vulkan); fi
+          graphics=(-gpu swiftshader_indirect)
+          if [[ "$API" == 34 ]]; then graphics=(-gpu swiftshader -feature -Vulkan); fi
           nohup "$ANDROID_HOME/emulator/emulator" "${graphics[@]}" -avd stability -no-window -no-audio -no-snapshot \
-            -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 3072 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
+            -no-boot-anim -cores 2 -memory 3072 > "$RUNNER_TEMP/boot.log" 2>&1 </dev/null &
           pid=$!
           for n in {1..70}; do
             if ! kill -0 "$pid"; then break; fi
