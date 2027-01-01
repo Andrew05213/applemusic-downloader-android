@@ -362,7 +362,8 @@ def check_output():
     tap_picker("use this folder")
     tap_picker("allow")
     tap(screen("output-selected", "保存设置", "FLAC 无损"), "保存设置")
-    screen("output-saved", "FLAC 无损 · AMDL-Exports")
+    tap(screen("output-saved", "下载偏好", "FLAC 无损", absent=("保存设置", "FLAC 无损 · AMDL-Exports")), "下载偏好")
+    screen("output-reopened", "默认导出格式", "FLAC 无损", "AMDL-Exports", "保存设置")
     shell("am", "force-stop", APP)
     output_tests("tree", ["persistedTreeReceivesQueuedDownloads"], 1, tree=True)
     for filename in ("AMDL - Summer.flac", "AMDL - Summer (2).flac"):
